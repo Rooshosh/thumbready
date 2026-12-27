@@ -32,7 +32,8 @@ A resized desktop browser cannot show you this. It has no software keyboard, no 
 page, and no zoom when a field's text is under 16 px. thumbready starts an iPhone simulator in the background,
 opens the page in Safari and puts a finger on it.
 
-It grew out of a tool my coding agents have used since November to check the websites I make.
+thumbready was first published on 27 December 2026. It is a rewrite of a tool my coding agents have used since
+November to check the websites I make.
 
 ## Install
 
