@@ -13,6 +13,7 @@ import pytest
 from thumbready import Problem, cli, report, simulator, steps
 from thumbready.check import MAX_FIELDS, Check, Finding
 from thumbready.inspector import Gone, connect
+from thumbready.phone import Phone
 
 
 class FakeSafari:
@@ -406,3 +407,10 @@ def test_a_hanging_simulator_is_not_waited_for_all_day(monkeypatch):
 def test_steps_name_the_line_that_failed():
     with pytest.raises(Problem, match="line 3: there is no step called 'click'"):
         steps.Steps(None, Path(".")).run("# a comment\n\nclick button")
+
+
+@pytest.mark.parametrize("labels, showing", [(["q", "space"], True), (["1", "2"], True), ([".", "/", ".com", "return"], True), (["Buy", "Menu"], False)])
+def test_every_kind_of_keyboard_is_recognised(labels, showing):
+    keys = [{"type": "Button", "id": "", "label": label, "frame": (i * 40, 600, 38, 40)} for i, label in enumerate(labels)]
+    phone = SimpleNamespace(size=(402, 874), sim=SimpleNamespace(elements=lambda: keys))
+    assert bool(Phone.keys(phone)) == showing

@@ -40,6 +40,7 @@ def thumbready(*args, **kw):
 
 @pytest.mark.parametrize("page, problems", [
     ("good", {}),
+    ("address", {}),
     ("broken", {"sideways": ["div.prices"], "covered": ["button.order", "div.badge"],
                 "zoom": ['input[name="name"]', 'input[name="email"]']}),
     ("shell", {"under-safari": ["a", "a", "a"]}),

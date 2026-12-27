@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["bar or cards", "good or broken or shell", "not known_faults"]
+        part: ["bar or cards", "good or address or broken or shell", "not known_faults"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6

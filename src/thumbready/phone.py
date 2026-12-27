@@ -16,7 +16,7 @@ SHEET = """(() => { const d = document.createElement('div'); d.id = '__thumbread
   const stop = e => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); };
   d.addEventListener('touchstart', e => { const t = e.changedTouches[0]; window.__thumbready_spot = [t.clientX, t.clientY]; stop(e); }, {passive: false});
   for (const type of ['touchend', 'mousedown', 'mouseup', 'click']) d.addEventListener(type, stop, {passive: false});
-  document.documentElement.appendChild(d); return 1; })()"""
+  ([...document.querySelectorAll('dialog:modal')].pop() ?? document.documentElement).appendChild(d); return 1; })()"""
 SHEET_OFF = "document.getElementById('__thumbready_sheet')?.remove(), window.__thumbready_spot"
 
 SAFARI_BARS = ("BackButton", "ForwardButton", "CapsuleNavigationBar", "TabOverviewButton", "MoreMenuButton",
@@ -239,7 +239,8 @@ class Phone:
             if e["type"] == "Button" and e["label"] and w and h and self.size[1] * 0.3 < y < self.size[1]:
                 if not e["id"].startswith(SAFARI_BARS):
                     keys.setdefault(e["label"], (x + w / 2, y + h / 2, y))
-        return keys if "space" in keys or "1" in keys else {}
+        # Letters, digits, or the one for web addresses, which has no space bar.
+        return keys if {"space", "1", "/", ".com"} & keys.keys() else {}
 
     def type(self, text):
         """Tap the text out on the software keyboard."""
