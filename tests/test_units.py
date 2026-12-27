@@ -153,7 +153,7 @@ class SlowPhone:
                  "scale": 1.14, "left": 0, "top": 0, "on": True, "by": None}
         return {"fields": [field], "cut": [], "frameAt": None, "focused": field, "where": field, "view": field}[name]
 
-    def bring(self, e):
+    def bring(self, e, to=None):
         return e
 
     def on_screen(self, x, y, view=None):

@@ -19,7 +19,11 @@ jobs:
       - run: pytest
   safari:
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["bar or cards", "good or broken or shell", "not known_faults"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -27,6 +31,6 @@ jobs:
           python-version: "3.14"
       - run: pip install . pytest
       - run: thumbready up
-      - run: pytest -v tests/test_safari.py
+      - run: pytest -v tests/test_safari.py -k "${{ matrix.part }}"
         env:
           THUMBREADY_SAFARI: "1"

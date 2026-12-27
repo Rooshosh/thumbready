@@ -187,17 +187,19 @@ class Phone:
                 break
         return moved
 
-    def bring(self, element):
-        """Scroll until the element is comfortably on screen. Returns its description, or None if it is gone."""
+    def bring(self, element, to=None):
+        """Scroll until the element is comfortably on screen, or about as far down it as `to` says (0 to 1), as far as
+        the page goes. Returns its description, or None if it is gone."""
         for _ in range(4):
             e = self.call("where", element["id"])
             if not e:
                 return None
             y = self.on_screen(e["x"], e["y"])[1]
             top, bottom = self.zone()
-            if e["pinned"] or top + 60 <= y <= bottom - 60:
+            goal = top + (bottom - top) * (to or 0.5)
+            if e["pinned"] or (abs(y - goal) <= 60 if to else top + 60 <= y <= bottom - 60):
                 return e
-            if abs(self.scroll(y - (top + bottom) / 2, near=60)) <= 3:
+            if abs(self.scroll(y - goal, near=40 if to else 60)) <= 3:
                 return self.call("where", element["id"])
         return e
 

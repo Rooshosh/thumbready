@@ -145,6 +145,10 @@ class Check:
                     suspects.append((c, result.get("by")))
             for c, by in suspects:
                 self.look_again(c, by, covered)
+            if suspects:  # back to where we were, or the controls in between would be skipped
+                away = view["scrollY"] - p.call("view")["scrollY"]
+                if abs(away) > 12:
+                    p.scroll(away)
             now = p.call("view")
             ended = now["scrollY"] + now["innerHeight"] >= now["contentHeight"] - 2 or not p.scroll((bottom - top) * 0.7, near=80)
             if p.documents != document:
@@ -186,31 +190,46 @@ class Check:
                 level="note", elements=small))
 
     def look_again(self, c, by, covered):
-        """Once is not proof: a carousel moves, a header hides. Aim again, at this one alone, mid-screen."""
+        """Once is not proof: a carousel moves, a header hides, a bar covers what happens to be behind it just then.
+        Aim again, at this one alone, mid-screen. If something that stays put on the screen is still on top, try higher
+        up and lower down too: only what is covered wherever the page can put it is covered."""
         p = self.phone
-        if by and by["id"] in covered and len(covered[by["id"]][1]) >= 3:
-            covered[by["id"]][1].append(c)  # the same thing in the way, proven three times already
-            return
-        e = p.bring(c)
-        if not e:
-            self.restless.append(c)
-            return
-        x, y = p.on_screen(e["x"], e["y"])
         top, bottom = p.zone()
-        if not (top < y < bottom and 0 < x < p.size[0]):
-            self.restless.append(e)
-            return
-        by = p.call("frameAt", e["id"])
-        if not by:
-            result = self.touch([(e, x, y)])[0]
-            if result["result"] != "covered":
-                if result["result"] != "hit":
-                    (self.silent if result["result"] == "lost" else self.restless).append(e)
+        if by and by["id"] in covered and len(covered[by["id"]][1]) >= 3:
+            y, h = (by.get("box") or (0, 0, 0, 0))[1::2]
+            whole = p.on_screen(0, y)[1] <= top + 5 and p.on_screen(0, y + h)[1] >= bottom - 5
+            if whole or not by["pinned"]:
+                covered[by["id"]][1].append(c)  # the same thing in the way, proven three times already
                 return
-            by = result["by"]
+        proof, stood = None, []
+        for place in (0.5, 0.25, 0.75):
+            e = p.bring(c, place)
+            x, y = p.on_screen(e["x"], e["y"]) if e and "x" in e else (0, 0)
+            if not (top < y < bottom and 0 < x < p.size[0]):
+                if proof:
+                    continue
+                self.restless.append(e or c)
+                return
+            if any(abs(y - before) < 25 for before in stood):
+                continue  # the page goes no further
+            stood.append(y)
+            by = p.call("frameAt", e["id"])
+            if not by:
+                result = self.touch([(e, x, y)])[0]
+                if result["result"] != "covered":
+                    if result["result"] != "hit":
+                        (self.silent if result["result"] == "lost" else self.restless).append(e)
+                    return
+                by = result["by"]
+            if not proof:
+                proof = by, e
+                if by["id"] not in covered:
+                    proof += self.shot(), [self.outline(e)] + ([self.outline(by, "cover")] if by.get("box") else [])
+            if e["pinned"] or not by["pinned"]:
+                break  # they move together, so another place shows nothing new
+        by, e, *picture = proof
         if by["id"] not in covered:
-            boxes = [self.outline(e)] + ([self.outline(by, "cover")] if by.get("box") else [])
-            covered[by["id"]] = (by, [], self.shot(), boxes)
+            covered[by["id"]] = (by, [], *picture)
         covered[by["id"]][1].append(e)
 
     def touch(self, aim):
