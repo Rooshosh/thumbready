@@ -76,13 +76,17 @@ def require_xcode():
                       "Choose another with xcode-select or DEVELOPER_DIR.")
 
 
-def newest_runtime():
-    runtimes = json.loads(simctl("list", "runtimes", "-j").stdout)["runtimes"]
-    ios = [r for r in runtimes if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"
-           and ".iOS-" in r["identifier"]]
+def newest_runtime(model):
+    """The newest iOS that this phone can run. Not simply the newest: some releases are for one new phone only."""
+    listed = json.loads(simctl("list", "runtimes", "-j").stdout)["runtimes"]
+    ios = [r for r in listed if r.get("isAvailable") and ".iOS-" in r["identifier"]]
     if not ios:
         raise Problem("no iOS simulator is installed; run `xcodebuild -downloadPlatform iOS`")
-    return max(ios, key=lambda r: [int(n) for n in re.findall(r"\d+", r["version"])])
+    fits = [r for r in ios if any(d["name"] == model for d in r["supportedDeviceTypes"])]
+    if not fits:
+        phones = sorted({d["name"] for r in ios for d in r["supportedDeviceTypes"] if d["name"].startswith("iPhone")})
+        raise Problem(f"no installed iOS runs on {model!r}. You can use: {', '.join(phones)}")
+    return max(fits, key=lambda r: [int(n) for n in re.findall(r"\d+", r["version"])])
 
 
 class Simulator:
@@ -96,17 +100,14 @@ class Simulator:
     def boot(cls, model=DEFAULT_DEVICE):
         """Our simulator of this model, created on first use. Returns (simulator, was already running)."""
         require_xcode()
-        runtime = newest_runtime()
-        kinds = {d["name"]: d["identifier"] for d in json.loads(simctl("list", "devicetypes", "-j").stdout)["devicetypes"]}
-        if model not in kinds:
-            phones = ", ".join(n for n in kinds if n.startswith("iPhone"))
-            raise Problem(f"Xcode has no {model!r}. It has: {phones}")
+        runtime = newest_runtime(model)
+        kind = next(d["identifier"] for d in runtime["supportedDeviceTypes"] if d["name"] == model)
         listed = json.loads(simctl("list", "devices", "-j").stdout)["devices"].get(runtime["identifier"], [])
         ours = next((d for d in listed if d["name"] == PREFIX + model), None)
         if ours:
             udid, state = ours["udid"], ours["state"]
         else:
-            udid = simctl("create", PREFIX + model, kinds[model], runtime["identifier"]).stdout.strip()
+            udid = simctl("create", PREFIX + model, kind, runtime["identifier"]).stdout.strip()
             state = "Shutdown"
         sim = cls(udid, model, runtime["version"])
         if state != "Booted":

@@ -199,6 +199,19 @@ def test_a_drag_cut_short_is_repeated(monkeypatch, failures, works):
             sim.drag(0, 500, 0, 100)
 
 
+def test_the_phone_gets_the_newest_ios_it_can_run(monkeypatch):
+    def runtime(version, *phones, platform="iOS"):
+        return {"version": version, "identifier": f"com.apple.CoreSimulator.SimRuntime.{platform}-{version.replace('.', '-')}",
+                "isAvailable": True, "supportedDeviceTypes": [{"name": p, "identifier": p} for p in phones]}
+    listed = {"runtimes": [runtime("26.10", "iPhone 17"), runtime("27.0", "iPhone 17", "iPhone 16"), runtime("26.9", "iPhone 17"),
+                           runtime("27.1", "iPhone Duo"), runtime("28.0", "Apple Watch", platform="watchOS")]}
+    monkeypatch.setattr(simulator, "simctl", lambda *args: SimpleNamespace(stdout=json.dumps(listed)))
+    assert simulator.newest_runtime("iPhone 17")["version"] == "27.0"
+    assert simulator.newest_runtime("iPhone Duo")["version"] == "27.1"
+    with pytest.raises(Problem, match="iPhone 16, iPhone 17, iPhone Duo"):
+        simulator.newest_runtime("iPhone 99")
+
+
 def test_steps_name_the_line_that_failed():
     with pytest.raises(Problem, match="line 3: there is no step called 'click'"):
         steps.Steps(None, Path(".")).run("# a comment\n\nclick button")
