@@ -397,7 +397,7 @@ def test_a_hanging_simulator_is_not_waited_for_all_day(monkeypatch):
     monkeypatch.setattr("time.sleep", lambda s: None)
     sim = simulator.Simulator.__new__(simulator.Simulator)
     sim.udid, sim._axe = "OURS", "axe"
-    for command, tries in (("describe-ui", 2), ("tap", 1)):
+    for command, tries in (("settings", 5), ("describe-ui", 2), ("tap", 1)):
         calls.clear()
         with pytest.raises(simulator.TimedOut):
             sim.axe(command)

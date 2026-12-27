@@ -199,7 +199,9 @@ class Simulator:
                     break
             except TimedOut:  # a touch may have landed all the same, so only repeat what is harmless twice
                 hung += 1
-                if args[0] not in HARMLESS or hung > 1:  # hung twice, it stays hung until the simulator restarts
+                # `settings` is the first call after a boot, when a slow Mac may need minutes. Reading the screen comes
+                # later: if that hangs twice, it stays hung until the simulator restarts.
+                if args[0] not in HARMLESS or not pause or args[0] == "describe-ui" and hung > 1:
                     raise
             time.sleep(pause)
         if done.returncode and "quarantined" in done.stderr:
