@@ -22,7 +22,7 @@ $ thumbready check http://localhost:3000
 
 Each problem comes with a fix and a screenshot from the moment it happened:
 
-![Part of a report: the order button, with the invisible badge that takes its touches outlined](docs/report.png)
+![Part of a report: the order button, with the invisible badge that takes its touches outlined](https://raw.githubusercontent.com/Rooshosh/thumbready/main/docs/report.png)
 
 A resized desktop browser cannot show you this. It has no software keyboard, no address bar floating over the
 page, and no zoom when a field's text is under 16 px. thumbready starts an iPhone simulator in the background,
@@ -92,12 +92,12 @@ our small test pages take 10 to 45 seconds to check. The first start of a new si
 
 ## For coding agents
 
-[`skills/thumbready/SKILL.md`](skills/thumbready/SKILL.md) teaches an agent when to reach for it and how to
+[`skills/thumbready/SKILL.md`](https://github.com/Rooshosh/thumbready/blob/main/skills/thumbready/SKILL.md) teaches an agent when to reach for it and how to
 read the result. For Claude Code, copy the folder into `.claude/skills/`.
 
 ## In CI
 
-It runs on GitHub's Mac runners with Xcode 27 (`runs-on: xcode-27`). [This repository's workflow](.github/workflows/test.yml) checks three small
+It runs on GitHub's Mac runners with Xcode 27 (`runs-on: xcode-27`). [This repository's workflow](https://github.com/Rooshosh/thumbready/blob/main/.github/workflows/test.yml) checks three small
 pages and expects exactly the faults that were put in them.
 
 ## Limits

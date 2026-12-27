@@ -1,6 +1,7 @@
 name: test
 on:
-  workflow_dispatch:  # by hand while the repository is private; push and pull_request are added when it opens
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

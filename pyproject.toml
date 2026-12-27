@@ -12,6 +12,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Henrik Reusch" }]
 requires-python = ">=3.9"
 dependencies = []
+urls = { Homepage = "https://github.com/Rooshosh/thumbready", Issues = "https://github.com/Rooshosh/thumbready/issues" }
 keywords = ["ios", "safari", "mobile", "testing", "simulator", "accessibility", "coding-agents"]
 classifiers = ["Environment :: MacOS X", "Operating System :: MacOS", "Topic :: Software Development :: Testing"]
 
