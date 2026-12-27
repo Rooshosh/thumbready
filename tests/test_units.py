@@ -165,6 +165,9 @@ class SlowPhone:
     def open(self, url):
         pass
 
+    def wake(self):
+        pass
+
     def js(self, code):
         pass
 
@@ -177,6 +180,21 @@ def test_a_slow_keyboard_is_waited_for_and_a_missing_one_is_reported(monkeypatch
     check = Check(SlowPhone(opens_after), "http://x", tmp_path)
     check.fields()
     assert [(f.kind, f.level) for f in check.findings] == expected
+
+
+@pytest.mark.parametrize("answer, expected, touched", [
+    ("hit", [], 1), ("lost", [("no-answer", "problem")], 0), ("moved", [("moving", "note")], 0)])
+def test_a_control_that_gave_no_verdict_is_not_a_pass(tmp_path, answer, expected, touched):
+    button = {"id": 0, "selector": "button", "text": "Order", "x": 100, "y": 200, "box": [50, 180, 100, 40], "inSentence": False}
+    replies = {"controls": [button], "frameAt": None, "arm": 1, "arrived": 1, "where": button,
+               "view": {"scrollY": 0, "innerHeight": 700, "contentHeight": 700, "scale": 1, "left": 0, "top": 0}}
+    phone = SlowPhone(0)
+    phone.sim.tap_all = lambda points: None
+    phone.call = lambda name, *args: [{"id": i, "result": answer} for i, _, _ in args[0]] if name == "touched" else replies[name]
+    check = Check(phone, "http://x", tmp_path)
+    check.controls()
+    assert [(f.kind, f.level) for f in check.findings] == expected
+    assert (check.counts["touched"], check.counts["found"]) == (touched, 1)
 
 
 @pytest.mark.parametrize("failures, works", [(1, True), (3, False)])
@@ -197,6 +215,26 @@ def test_a_drag_cut_short_is_repeated(monkeypatch, failures, works):
     else:
         with pytest.raises(Problem, match="Input stopped"):
             sim.drag(0, 500, 0, 100)
+
+
+def test_a_finger_left_down_by_a_cut_off_run_is_lifted(monkeypatch, tmp_path):
+    folder = tmp_path / f"axe-hid-{simulator.os.getuid()}"
+    folder.mkdir()
+    ours, other = folder / "a.quarantine.json", folder / "b.quarantine.json"
+    ours.write_text('{"simulatorUDID": "OURS"}')
+    other.write_text('{"simulatorUDID": "SOMEONE-ELSE"}')
+    (folder / "c.quarantine.json").write_text("not json")
+    calls = []
+    monkeypatch.setattr(simulator, "temporary_folders", lambda: [tmp_path, tmp_path])
+    monkeypatch.setattr(simulator, "simctl", lambda *a, **kw: calls.append((a[0], ours.exists())))
+    sim = simulator.Simulator.__new__(simulator.Simulator)
+    sim.udid = "OURS"
+    sim.lift_stuck_finger()
+    assert calls == [("shutdown", True), ("boot", False), ("bootstatus", False)]  # the record goes only once the phone is off
+    assert other.exists()
+    calls.clear()
+    sim.lift_stuck_finger()
+    assert calls == []
 
 
 def test_the_phone_gets_the_newest_ios_it_can_run(monkeypatch):

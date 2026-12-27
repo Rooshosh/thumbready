@@ -42,6 +42,7 @@ class Check:
     def __init__(self, phone, url, out, prepare=lambda: None, log=print):
         self.phone, self.url, self.out, self.prepare, self.log = phone, url, out, prepare, log
         self.findings, self.counts, self._shots = [], {"touched": 0, "fields": 0}, 0
+        self.silent, self.restless = [], []
 
     def run(self):
         self.load()
@@ -123,7 +124,8 @@ class Check:
     def controls(self):
         p = self.phone
         latest, tested, covered = {}, set(), {}
-        p.call("view")
+        self.silent, self.restless = [], []  # controls whose touch never arrived, and controls that would not hold still
+        p.wake()
         document, started = p.documents, time.time()
         while True:
             view, (top, bottom) = p.call("view"), p.zone()
@@ -151,7 +153,7 @@ class Check:
                 break
         if not ended:
             self.counts["stopped_at"] = round(100 * (now["scrollY"] + now["innerHeight"]) / now["contentHeight"])
-        self.counts["touched"] = len(tested)
+        self.counts["touched"] = len(tested) - len(self.silent) - len(self.restless)
         self.counts["found"] = len(latest)
         for by, under, shot, boxes in covered.values():
             self.findings.append(Finding(
@@ -160,6 +162,19 @@ class Check:
                 f"Move {by['selector']} away, or give it pointer-events: none if it is only decoration. If it is a banner "
                 "people close first, close it with --before and check again.",
                 elements=under + [by], shot=shot, boxes=boxes))
+        if self.silent:
+            self.findings.append(Finding(
+                "no-answer", f"{count(len(self.silent), 'control')} did not answer a touch",
+                f"Two touches aimed at {names(self.silent)} never reached the page, so whether a finger can use "
+                f"{'it' if len(self.silent) == 1 else 'them'} is not known.",
+                "Check again when the Mac is less busy. If it stays, look at what Safari shows on top of the page there.",
+                elements=self.silent))
+        if self.restless:
+            self.findings.append(Finding(
+                "moving", f"{count(len(self.restless), 'control')} moved away from the finger",
+                f"{names(self.restless)} moved or disappeared while being touched, twice, so the check says nothing about "
+                f"{'it' if len(self.restless) == 1 else 'them'}.",
+                "Fine for a carousel. Otherwise try it on a phone and see.", level="note", elements=self.restless))
         if ended:
             self.under_safari(tested)
         small = [c for c in latest.values() if c["id"] in tested and not c["inSentence"] and min(c["box"][2:]) < 24]
@@ -178,15 +193,19 @@ class Check:
             return
         e = p.bring(c)
         if not e:
+            self.restless.append(c)
             return
         x, y = p.on_screen(e["x"], e["y"])
         top, bottom = p.zone()
         if not (top < y < bottom and 0 < x < p.size[0]):
+            self.restless.append(e)
             return
         by = p.call("frameAt", e["id"])
         if not by:
             result = self.touch([(e, x, y)])[0]
             if result["result"] != "covered":
+                if result["result"] != "hit":
+                    (self.silent if result["result"] == "lost" else self.restless).append(e)
                 return
             by = result["by"]
         if by["id"] not in covered:
@@ -202,7 +221,7 @@ class Check:
         p.call("arm", True)
         try:
             p.sim.tap_all([(x, y) for _, x, y in aim])
-            time.sleep(0.2)
+            p.call("arrived", len(aim))
             return p.call("touched", [[c["id"], c["x"], c["y"]] for c, _, _ in aim])
         finally:
             p.call("arm", False)

@@ -112,11 +112,25 @@ class Simulator:
         sim = cls(udid, model, runtime["version"])
         if state != "Booted":
             sim._write_preferences()
-            simctl("boot", udid, check=False)  # "already booting" is fine; bootstatus decides
-            simctl("bootstatus", udid, "-b", timeout=600)
+            sim._start()
         # Without this, iOS hides the software keyboard, which is half of what we measure.
         sim.axe("settings", "set", "--hardware-keyboard", "off")
         return sim, state == "Booted"
+
+    def _start(self):
+        simctl("boot", self.udid, check=False)  # "already booting" is fine; bootstatus decides
+        simctl("bootstatus", self.udid, "-b", timeout=600)
+
+    def lift_stuck_finger(self):
+        """A run that is cut off in the middle of a touch leaves AXe refusing every later one on this phone, because
+        the finger may still be down. A restart lifts it, and then AXe's record of it can go. Call with the lock held."""
+        records = [r for r in stuck_records() if r[1] == self.udid]
+        if records:
+            print("thumbready: an earlier run was cut off in the middle of a touch; restarting the simulator", flush=True)
+            simctl("shutdown", self.udid, check=False)
+            for path, _ in records:
+                path.unlink(missing_ok=True)
+            self._start()
 
     def _write_preferences(self):
         """Autocorrect and first-run sheets would change what a check types and taps."""
@@ -172,6 +186,8 @@ class Simulator:
                 if args[0] not in ("settings", "describe-ui") or not pause:
                     raise
             time.sleep(pause)
+        if done.returncode and "quarantined" in done.stderr:
+            raise Problem("a touch was cut off halfway and the simulator needs a restart; the next thumbready command does that")
         if check and done.returncode:
             raise Problem(f"axe {args[0]} failed: {(done.stderr or done.stdout).strip()[:500]}")
         return done
@@ -239,6 +255,23 @@ class Simulator:
         if not path:
             raise Problem("this simulator has no Web Inspector socket")
         return path
+
+
+def temporary_folders():
+    """AXe asks macOS for the user's own folder, which $TMPDIR need not name. It falls back to /tmp."""
+    asked = run(["getconf", "DARWIN_USER_TEMP_DIR"], check=False).stdout.strip()
+    return [f for f in (asked, "/tmp") if f]
+
+
+def stuck_records():
+    """AXe's notes about touches it could not finish: (file, simulator)."""
+    found = []
+    for path in {p.resolve() for folder in temporary_folders() for p in Path(folder).glob(f"axe-hid-{os.getuid()}/*.quarantine.json")}:
+        try:
+            found.append((path, json.loads(path.read_text()).get("simulatorUDID")))
+        except (OSError, ValueError, AttributeError):
+            continue
+    return found
 
 
 def owned():

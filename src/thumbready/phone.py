@@ -114,6 +114,13 @@ class Phone:
 
     # ---- geometry
 
+    def wake(self):
+        """Make Safari send touches to page.js in this document. It does not notice listeners that were added to a page
+        at rest; the sheet that measures the origin is a change it does notice. Every new document needs this once."""
+        self.call("view")
+        self._origin.clear()
+        self.origin()
+
     def origin(self):
         """Where the page's (0, 0) is on screen, measured. In landscape Safari's top bar comes and goes with scrolling."""
         key = self.size if self.size[1] > self.size[0] else (self.size, self.js("scrollY"))
@@ -124,7 +131,9 @@ class Phone:
                 self.js(SHEET)
                 try:
                     self.sim.tap(x, y)
-                    time.sleep(0.3)
+                    self.js("""new Promise(done => { const end = performance.now() + 5000,
+                        look = () => window.__thumbready_spot || performance.now() > end ? done(1) : setTimeout(look, 50); look() })""")
+                    time.sleep(0.1)  # the sheet should still be there when the finger lifts
                 finally:
                     spot = self.js(SHEET_OFF)
                 if spot:

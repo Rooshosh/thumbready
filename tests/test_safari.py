@@ -63,6 +63,13 @@ def test_a_banner_is_in_the_way_until_it_is_closed_and_every_check_is_a_first_vi
     assert "5 controls cannot be tapped" in met.stdout and "div#banner" in met.stdout
 
 
+def test_faults_are_found_when_the_first_steps_load_the_page_again(site, tmp_path):
+    steps = tmp_path / "again.steps"
+    steps.write_text(f"tap h1\nopen {site}/broken.html")
+    done = thumbready("check", f"{site}/broken.html", "--keep", "--out", tmp_path, "--before", steps)
+    assert "5 controls touched" in done.stdout and "landed on div.badge" in done.stdout
+
+
 def test_a_page_that_does_not_load_is_not_a_pass(tmp_path):
     with socket.socket() as s:  # a port nobody listens on
         s.bind(("127.0.0.1", 0))

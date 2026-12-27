@@ -2,6 +2,10 @@
 
 Check a website with real touches in real iOS Safari.
 
+![A finger drags the page sideways, then taps a button that an invisible badge covers, then taps a field and Safari zooms in](https://raw.githubusercontent.com/Rooshosh/thumbready/main/docs/demo.gif)
+
+That is one real check, with the waiting cut out and circles drawn where the touches landed. It ends like this:
+
 ```console
 $ thumbready check http://localhost:3000
 
@@ -27,6 +31,8 @@ Each problem comes with a fix and a screenshot from the moment it happened:
 A resized desktop browser cannot show you this. It has no software keyboard, no address bar floating over the
 page, and no zoom when a field's text is under 16 px. thumbready starts an iPhone simulator in the background,
 opens the page in Safari and puts a finger on it.
+
+It grew out of a tool my coding agents have used since November to check the websites I make.
 
 ## Install
 
@@ -55,6 +61,7 @@ administrator password. The simulator has no window and does not take over your 
 | Controls under 24 px | Measures them. A note, never a failure |
 
 `check` exits with 1 when it finds a problem and 0 when it does not, and writes `index.html` and `report.json`.
+A control that does not answer a touch is reported as a problem too, never passed over.
 
 **Touching is not clicking.** While it touches the controls, thumbready keeps the page from hearing about it:
 links do not open and nothing is submitted. Fields do get focus, but nothing is typed in them.
@@ -93,7 +100,7 @@ our small test pages take 10 to 45 seconds to check. The first start of a new si
 ## For coding agents
 
 [`skills/thumbready/SKILL.md`](https://github.com/Rooshosh/thumbready/blob/main/skills/thumbready/SKILL.md) teaches an agent when to reach for it and how to
-read the result. For Claude Code, copy the folder into `.claude/skills/`.
+read the result. For Grok Build or Claude Code, copy the folder into `.claude/skills/`.
 
 ## In CI
 
@@ -114,9 +121,13 @@ pages and expects exactly the faults that were put in them.
 
 ## Other tools
 
+For a test suite in the browser, use [e2e](https://github.com/e2e-inc/e2e) or Playwright. We tried e2e on the bakery page above:
+once a test clicks the order button, it names the badge on top. Both run pages in WebKit rather than in iOS Safari, which has no
+iOS keyboard, toolbar or zoom on fields.
+
 To automate a whole test suite on iOS, use [Appium](https://appium.io), or
 [agent-browser](https://github.com/vercel-labs/agent-browser), which drives Safari through it. For native apps,
-use AXe itself. Playwright's WebKit is quick and good for logic, but it has no iOS keyboard or toolbar.
+use AXe itself.
 
 ## Things we learned about Safari
 
@@ -126,6 +137,8 @@ Useful if you build something similar:
 - Do not scroll with JavaScript before a synthetic tap. Safari can send the click to where the element used to be.
 - With the keyboard open in iOS 27, `visualViewport.offsetTop` can be hundreds of pixels off. In our measurements
   `pageTop - scrollY` matched the screen.
+- Safari does not notice touch listeners that are added to a page at rest, so touches never reach them. Change something
+  on the page afterwards, such as adding and removing an element with a listener of its own.
 - Dragging down at the top of a page is pull-to-refresh, and the document you were measuring is gone.
 - A drag that lifts while moving is a flick: 300 points of finger moved a page 506. Ending the stroke with a
   one-point wiggle, it moved 290.

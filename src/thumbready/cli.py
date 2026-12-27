@@ -23,6 +23,7 @@ def with_phone(args, work, first_visit=False):
     sim, running = Simulator.boot(args.device)
     sim.lock()
     try:
+        sim.lift_stuck_finger()
         if first_visit:
             sim.forget_sites()
         phone = Phone(sim)

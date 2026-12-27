@@ -74,24 +74,29 @@
   // keyboard open, iOS 27 reports offsetTop 284 while pageTop - scrollY, and the screen, say 0.
   const offset = () => ({scale: visualViewport.scale, left: visualViewport.pageLeft - scrollX, top: visualViewport.pageTop - scrollY});
 
-  let armed = false, touches = [];
+  let armed = false, touches = [], lifted = 0;
   const swallow = e => {
     if (!armed) return;
     if (e.type === 'touchstart') {
       const t = e.changedTouches[0];
       touches.push({x: t.clientX, y: t.clientY, path: e.composedPath()});
     }
+    if (e.type === 'touchend' || e.type === 'touchcancel') lifted++;
     if (e.cancelable) e.preventDefault();
     e.stopImmediatePropagation();
   };
-  for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'mouseup', 'click', 'contextmenu'])
+  for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mouseup', 'click', 'contextmenu'])
     addEventListener(type, swallow, {capture: true, passive: false});
 
   const reaches = (el, path) => path.includes(el) || (path[0].contains?.(el) ?? false) ||
     (el.labels && [...el.labels].some(l => path.includes(l))) || (el.tagName === 'LABEL' && path.includes(el.control));
 
   window.__thumbready = {
-    arm(on) { armed = on; touches = []; return 1; },
+    arm(on) { armed = on; touches = []; lifted = 0; return 1; },
+    async arrived(count) {  // a touch can reach a busy page seconds after the finger has gone
+      for (const end = performance.now() + 5000; lifted < count && performance.now() < end;) await new Promise(done => setTimeout(done, 50));
+      return lifted;
+    },
     view() {
       const d = document.documentElement;
       return {...offset(), layoutWidth: d.clientWidth, contentWidth: d.scrollWidth, contentHeight: d.scrollHeight,
