@@ -414,3 +414,21 @@ def test_every_kind_of_keyboard_is_recognised(labels, showing):
     keys = [{"type": "Button", "id": "", "label": label, "frame": (i * 40, 600, 38, 40)} for i, label in enumerate(labels)]
     phone = SimpleNamespace(size=(402, 874), sim=SimpleNamespace(elements=lambda: keys))
     assert bool(Phone.keys(phone)) == showing
+
+
+@pytest.mark.parametrize("error, works", [("ReferenceError: Can't find variable: __thumbready", True), ("TypeError: null is not an object", False)])
+def test_a_page_replaced_at_the_wrong_moment_is_asked_again(error, works):
+    phone, answers = Phone.__new__(Phone), ["new", Problem(error), "new", 42]
+    phone.documents = 0
+
+    def js(code):
+        answer = answers.pop(0)
+        if isinstance(answer, Problem):
+            raise answer
+        return answer
+    phone.js = js
+    if works:
+        assert (phone.call("view"), phone.documents) == (42, 2)
+    else:
+        with pytest.raises(Problem):
+            phone.call("view")

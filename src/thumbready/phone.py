@@ -68,9 +68,14 @@ class Phone:
 
     def call(self, name, *args):
         """A function from page.js, which is loaded into the document if it is not there yet."""
-        if self.js(PAGE_JS) == 'new':
-            self.documents += 1
-        return self.js(f"__thumbready.{name}({', '.join(json.dumps(a) for a in args)})")
+        for last in (False, False, True):
+            if self.js(PAGE_JS) == 'new':
+                self.documents += 1
+            try:
+                return self.js(f"__thumbready.{name}({', '.join(json.dumps(a) for a in args)})")
+            except Problem as e:  # the page was replaced between the two lines, so nothing has run yet
+                if last or "find variable: __thumbready" not in str(e):
+                    raise
 
     # ---- navigation
 
