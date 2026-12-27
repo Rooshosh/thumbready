@@ -97,7 +97,7 @@ read the result. For Claude Code, copy the folder into `.claude/skills/`.
 
 ## In CI
 
-It is meant to run on GitHub's Mac runners with Xcode 27. [This repository's workflow](.github/workflows/test.yml) checks three small
+It runs on GitHub's Mac runners with Xcode 27 (`runs-on: xcode-27`). [This repository's workflow](.github/workflows/test.yml) checks three small
 pages and expects exactly the faults that were put in them.
 
 ## Limits
