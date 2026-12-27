@@ -20,4 +20,5 @@ visitors should meet. To check the page behind it, write a steps file that close
 
 Say which device was checked and, if `counts.stopped_at` is present, how far down the page the check got (percent).
 If `counts.found` exceeds `counts.touched`, or `counts.fields_found` exceeds `counts.fields`, say how many were not checked.
+To check all of a long page, run it again with `--full`; that can take many minutes.
 A note is advice: report it, and do not redesign the page over it unasked.

@@ -7,6 +7,7 @@ from . import Problem
 MAX_CONTROLS = 120
 MAX_FIELDS = 12
 PATIENCE = 120  # seconds for the first pass over the controls
+FULL_PATIENCE = 1200  # the same with --full: a page that grows as one scrolls has no end
 
 
 @dataclass
@@ -39,7 +40,8 @@ class Moved(Exception):
 
 
 class Check:
-    def __init__(self, phone, url, out, prepare=lambda: None, log=print):
+    def __init__(self, phone, url, out, prepare=lambda: None, log=print, full=False):
+        self.max_controls, self.max_fields, self.patience = (float("inf"), None, FULL_PATIENCE) if full else (MAX_CONTROLS, MAX_FIELDS, PATIENCE)
         self.phone, self.url, self.out, self.prepare, self.log = phone, url, out, prepare, log
         self.findings, self.counts, self._shots = [], {"touched": 0, "fields": 0}, 0
         self.silent, self.restless = [], []
@@ -68,6 +70,10 @@ class Check:
                 "Look at the screenshot: is this the page you meant, or an error page?", shot="page.png"))
         self.findings.sort(key=lambda f: f.level != "problem")
         return self.findings
+
+    def limited(self):
+        """Did a limit, and not the page, keep a part of it from being checked?"""
+        return "stopped_at" in self.counts or self.max_fields is not None and self.counts.get("fields_found", 0) > self.max_fields
 
     def load(self):
         self.phone.open(self.url)
@@ -137,7 +143,7 @@ class Check:
                 edge = p.folded and bottom - 24 < y < bottom
                 if edge and not at_end:
                     continue  # the next screen has it higher up, away from Safari's bar
-                if c["id"] not in tested and 2 < x < p.size[0] - 2 and top + 2 < y < bottom - 2 and len(tested) < MAX_CONTROLS:
+                if c["id"] not in tested and 2 < x < p.size[0] - 2 and top + 2 < y < bottom - 2 and len(tested) < self.max_controls:
                     tested.add(c["id"])
                     frame = p.call("frameAt", c["id"])
                     if frame or edge:
@@ -157,7 +163,7 @@ class Check:
             ended = now["scrollY"] + now["innerHeight"] >= now["contentHeight"] - 2 or not p.scroll((bottom - top) * 0.7, near=80)
             if p.documents != document:
                 raise Moved
-            if ended or time.time() - started > PATIENCE or len(tested) >= MAX_CONTROLS:
+            if ended or time.time() - started > self.patience or len(tested) >= self.max_controls:
                 break
         if not ended:
             self.counts["stopped_at"] = round(100 * (now["scrollY"] + now["innerHeight"]) / now["contentHeight"])
@@ -285,7 +291,7 @@ class Check:
         zoomed, hidden, over, unchecked = [], [], [], []
         covered = {(e["selector"], e["text"]) for f in self.findings if f.kind == "covered" for e in f.elements}
         unreached = []
-        for name, first in list(self.named(todo).items())[:MAX_FIELDS]:
+        for name, first in list(self.named(todo).items())[:self.max_fields]:
             if name[:2] in covered:
                 continue
             # Ids belong to a document, and a zoom makes us load a new one. Places in the list do not last either: a page

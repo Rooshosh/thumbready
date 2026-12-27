@@ -459,3 +459,11 @@ def test_a_field_out_of_reach_is_said_to_be_so(monkeypatch, tmp_path):
     check = Check(phone, "http://x", tmp_path)
     check.fields()
     assert [(f.kind, f.level, len(f.elements)) for f in check.findings] == [("not-reached", "note", 2)]
+
+
+@pytest.mark.parametrize("full, opened, limited", [(False, MAX_FIELDS, True), (True, MAX_FIELDS + 5, False)])
+def test_full_lifts_the_limits_and_a_limited_check_knows_it(monkeypatch, tmp_path, full, opened, limited):
+    freeze(monkeypatch)
+    check = Check(ManyFields(MAX_FIELDS + 5), "http://x", tmp_path, full=full)
+    check.fields()
+    assert (check.counts["fields"], check.limited()) == (opened, limited)

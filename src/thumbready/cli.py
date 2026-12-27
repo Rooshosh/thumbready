@@ -67,13 +67,15 @@ def cmd_check(args):
                 except Problem as e:
                     if len(visits) == 1 or isinstance(e, (CutOff, TimedOut)):
                         raise
-        check = Check(phone, args.url, out, prepare, log)
+        check = Check(phone, args.url, out, prepare, log, args.full)
         findings = check.run()
         page = report.write(out, args.url, check.page, phone.sim, phone.size, findings, check.counts)
         print(f"\n“{check.page['title']}” at {check.page['url']}")
         print(f"{report.verdict(findings)}: {report.summary(check.counts)}\n")
         for f in findings:
             print(f"{'✗' if f.level == 'problem' else '·'} {f.title}\n  {f.detail}\n  Fix: {f.fix}\n")
+        if check.limited() and not args.full:
+            print("Not all of this page was checked. `--full` checks the rest, however long it takes (20 minutes at most).\n")
         print(f"Report: {page}")
         return int(any(f.level == "problem" for f in findings))
 
@@ -115,6 +117,7 @@ def main(argv=None):
     p = commands.add_parser("check", parents=[shared], help="touch every control and open the keyboard in every field; exit 1 if something is in the way")
     p.add_argument("url")
     p.add_argument("--before", metavar="FILE", help="steps to run after each page load, such as closing a cookie banner")
+    p.add_argument("--full", action="store_true", help="check all of a long page: no limit on controls and fields, and up to 20 minutes")
     p.set_defaults(work=cmd_check)
     p = commands.add_parser("run", parents=[shared], help="use a page step by step",
                             formatter_class=argparse.RawDescriptionHelpFormatter, epilog="steps:\n" + steps.HELP)
