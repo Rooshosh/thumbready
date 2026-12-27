@@ -1,0 +1,26 @@
+# The tests in real Safari, on GitHub's hosted Mac. Started by hand: on 27 December 2026 the same release (0.1.1)
+# passed here in the morning and failed a few hours later, when the simulator hung or touches were cut off.
+# Releases are decided by the same tests on a Mac of our own.
+name: safari on a hosted Mac
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["bar or cards or dialog", "good or address or broken or shell or sticky", "not known_faults"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install . pytest
+      - run: thumbready up
+      - run: pytest -v tests/test_safari.py -k "${{ matrix.part }}"
+        env:
+          THUMBREADY_SAFARI: "1"

@@ -106,8 +106,12 @@ read the result. For Grok Build or Claude Code, copy the folder into `.claude/sk
 
 ## In CI
 
-It runs on GitHub's Mac runners with Xcode 27 (`runs-on: xcode-27`). [This repository's workflow](https://github.com/Rooshosh/thumbready/blob/main/.github/workflows/test.yml) checks three small
-pages and expects exactly the faults that were put in them.
+Use a Mac of your own if you can. On GitHub's hosted Macs (`runs-on: xcode-27`) it works on some days and not on others: the simulator
+can hang there, or touches are cut off halfway. The same version passed all our Safari tests there one morning and failed two of
+eight a few hours later. An exit code of 2 means that the check could not be carried out, and says nothing about the page.
+
+Here, [the unit tests](https://github.com/Rooshosh/thumbready/actions/workflows/test.yml) run on every push. The [tests in Safari](https://github.com/Rooshosh/thumbready/blob/main/tests/test_safari.py) open pages with known faults and
+expect exactly those. We run them on our own Mac before each release, and [by hand on GitHub's](https://github.com/Rooshosh/thumbready/actions/workflows/safari.yml).
 
 ## Limits
 
