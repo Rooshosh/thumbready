@@ -97,6 +97,14 @@
       return {...offset(), layoutWidth: d.clientWidth, contentWidth: d.scrollWidth, contentHeight: d.scrollHeight,
               scrollX: Math.round(scrollX), scrollY: Math.round(scrollY), innerHeight, screenWidth: screen.width};
     },
+    async rest() {  // a busy page is still catching up when the finger has already lifted
+      for (let last = NaN, same = 0, i = 0; same < 3 && i < 30; i++) {
+        await new Promise(done => setTimeout(done, 50));
+        same = scrollY === last ? same + 1 : 0;
+        last = scrollY;
+      }
+      return Math.round(scrollY);
+    },
     controls() {
       return [...document.querySelectorAll(CONTROLS)].filter(usable).map(describe)
         .filter(c => !clipped(elements[c.id], c.x, c.y));
@@ -134,7 +142,10 @@
         if (reaches(el, t.path)) return {id, result: 'hit'};
         const r = el.isConnected && box(el);
         if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) return {id, result: 'moved'};
-        return {id, result: 'covered', by: describe(t.path.find(e => e.nodeType === 1) ?? document.body)};
+        // Name the banner, not the paragraph inside it that happened to catch the finger.
+        const inside = t.path.filter(e => e.nodeType === 1);
+        const by = inside.find(e => /fixed|sticky/.test(getComputedStyle(e).position)) ?? inside[0] ?? document.body;
+        return {id, result: 'covered', by: describe(by)};
       });
     },
     async focused(id) {  // measured once the keyboard and Safari's own scrolling have come to rest

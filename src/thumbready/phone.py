@@ -42,9 +42,8 @@ class Phone:
     # ---- JavaScript
 
     def _attach(self):
-        """The tab we were on, or else the one Safari is showing. False when no web page is open."""
-        pages = self.inspector.pages()
-        pages.sort(key=lambda p: p["page"] != self._page)
+        """The tab we were on, or at first the one Safari is showing. False when there is no such page."""
+        pages = [p for p in self.inspector.pages() if self._page in (None, p["page"])]
         for p in pages:
             try:
                 self.inspector.attach(p)
@@ -83,15 +82,23 @@ class Phone:
               u.includes('#') && page(location.href) === page(u) ? location.reload() : location.assign(u) }}, 50), 1""")
         else:
             self.sim.open_url(url)
-        started, asked_again = time.time(), False
+        started = seen = time.time()
+        asked_again = False
         while time.time() < started + 60:
             time.sleep(0.4)
             try:
-                if (self.inspector.attached or self._attach()) and self.inspector.evaluate(
-                        "document.readyState === 'complete' && !window.__thumbready_old && location.href !== 'about:blank'", 5):
-                    return self.settle()
+                if self.inspector.attached or self._attach():
+                    seen = time.time()
+                    if self.inspector.evaluate("document.readyState === 'complete' && !window.__thumbready_old && location.href !== 'about:blank'", 5):
+                        if self.inspector.evaluate("location.protocol === 'data:'"):
+                            why = self.inspector.evaluate("document.body.innerText.trim()").replace("\u00a0", " ")
+                            raise Problem(f"could not open {url}. {why}")
+                        return self.settle()
             except Gone:
                 self.inspector.detach()
+            if self._page is not None and time.time() > seen + 8:
+                self._page = None
+                raise Problem(f"Safari could not open {url}")
             if self._page is None and not asked_again and time.time() > started + 20:
                 asked_again = True  # Safari's very first launch can swallow the address
                 self.sim.open_url(url)
@@ -148,20 +155,21 @@ class Phone:
 
     # ---- fingers
 
-    def scroll(self, points):
-        """Drag the page up by `points` (negative: down). Returns how far it moved.
+    def scroll(self, points, near=12):
+        """Drag the page up by `points` (negative: down), give or take `near`. Returns how far it moved.
 
         Never scrolls with JavaScript: Safari turns a touch into a click using its
         own record of the scroll position, and a scripted scroll leaves that stale.
         """
         before = self.call("view")["scrollY"]
+        points = max(points, -before)  # a drag down at the very top is pull-to-refresh
         w, h = self.size
         moved = 0
-        while abs(points - moved) > 12:  # iOS ignores the first ten points or so of a drag
-            step = max(-h * 0.5, min(h * 0.5, points - moved))
+        while abs(points - moved) > near:  # iOS ignores the first ten points or so of each drag
+            step = max(-h * 0.56, min(h * 0.56, points - moved))
             for x in (w * 0.5, w * 0.12):  # a map may own the middle; nearer the edge is Safari's Back gesture
                 self.sim.drag(x, h * 0.5 + step / 2, x, h * 0.5 - step / 2)
-                now = self.call("view")["scrollY"] - before
+                now = self.call("rest") - before
                 gained = (now - moved) * (1 if step > 0 else -1)
                 if gained > 3:
                     break
@@ -180,7 +188,7 @@ class Phone:
             top, bottom = self.zone()
             if e["pinned"] or top + 60 <= y <= bottom - 60:
                 return e
-            if abs(self.scroll(y - (top + bottom) / 2)) <= 3:
+            if abs(self.scroll(y - (top + bottom) / 2, near=60)) <= 3:
                 return self.call("where", element["id"])
         return e
 
@@ -204,6 +212,12 @@ class Phone:
             raise Problem(f"{query} is off screen or under Safari's own bar; a finger cannot reach it")
         self.sim.tap(x, y)
         time.sleep(0.4)
+        try:
+            if self.inspector.evaluate("document.hidden", 5):  # it opened a new tab; follow it there
+                self.inspector.detach()
+                self._page = None
+        except Gone:
+            pass  # it opened a new page in this tab
         return e
 
     def keys(self):

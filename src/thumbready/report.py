@@ -34,13 +34,15 @@ def summary(counts):
     text = f"{counts['touched']} control{'s' * (counts['touched'] != 1)} touched, keyboard opened in {counts['fields']} field{'s' * (counts['fields'] != 1)}"
     if counts.get("found", 0) > counts["touched"]:
         text += f"; {counts['found'] - counts['touched']} controls were not checked"
+    if counts.get("stopped_at"):
+        text += f"; stopped {counts['stopped_at']}% of the way down"
     return text
 
 
-def write(out, url, sim, size, findings, counts):
+def write(out, url, page, sim, size, findings, counts):
     device = {"model": sim.model, "ios": sim.version, "points": list(size)}
     (out / "report.json").write_text(json.dumps(
-        {"url": url, "device": device, "counts": counts, "findings": [asdict(f) for f in findings]},
+        {"url": url, "page": page, "device": device, "counts": counts, "findings": [asdict(f) for f in findings]},
         indent=1, ensure_ascii=False))
     e = html.escape
     parts = []
@@ -60,5 +62,5 @@ def write(out, url, sim, size, findings, counts):
     (out / "index.html").write_text(
         f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{e(verdict(findings))}: {e(url)}</title><style>{STYLE}</style><main><h1>{e(verdict(findings))}</h1>"
-        f'<p class="meta">{e(url)}<br>{e(sim.model)}, iOS {e(sim.version)}, Safari. {summary(counts)}.</p>{"".join(parts)}</main></html>')
+        f'<p class="meta">{e(page["title"] or "Untitled page")}<br>{e(page["url"])}<br>{e(sim.model)}, iOS {e(sim.version)}, Safari. {summary(counts)}.</p>{"".join(parts)}</main></html>')
     return out / "index.html"

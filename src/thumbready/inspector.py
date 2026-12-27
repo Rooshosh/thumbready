@@ -148,10 +148,10 @@ class Inspector:
                 continue
             for page in listing.values():
                 url = page.get("WIRURLKey") or ""
-                if page.get("WIRTypeKey") in ("WIRTypeWeb", "WIRTypeWebPage") and url.startswith(("http", "file")):
+                if page.get("WIRTypeKey") in ("WIRTypeWeb", "WIRTypeWebPage") and url.startswith(("http", "file", "data")):  # data: is Safari's own error page
                     found.append({"app": app, "page": page["WIRPageIdentifierKey"], "url": url,
                                   "title": page.get("WIRTitleKey") or ""})
-        return sorted(found, key=lambda p: p["page"])
+        return sorted(found, key=lambda p: -p["page"])  # newest tab first
 
     @property
     def attached(self):

@@ -45,7 +45,7 @@ class Steps:
 
     def do_tap(self, query):
         if query.startswith("label="):
-            self.phone.sim.axe("tap", "--label", query[6:], "--wait-timeout", "8")
+            self.phone.sim.tap_label(query[6:])
             time.sleep(0.6)
             return None
         e = self.phone.tap(query)

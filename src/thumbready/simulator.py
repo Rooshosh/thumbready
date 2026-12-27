@@ -120,6 +120,20 @@ class Simulator:
                 values = {}
             path.write_bytes(plistlib.dumps({**values, **keyboard}, fmt=plistlib.FMT_BINARY))
 
+    def forget_sites(self):
+        """Close Safari's tabs and drop its cookies, storage and caches: the next visit is a first visit."""
+        app = simctl("get_app_container", self.udid, "com.apple.mobilesafari", "data").stdout.strip()
+        simctl("terminate", self.udid, "com.apple.mobilesafari", check=False)
+        device = Path(f"~/Library/Developer/CoreSimulator/Devices/{self.udid}/data").expanduser()
+        if device not in Path(app).parents:
+            raise Problem(f"Safari's data is not where it should be: {app}")
+        for kind in ("Cookies", "WebKit", "Caches", "HTTPStorages"):
+            shutil.rmtree(Path(app) / "Library" / kind, ignore_errors=True)
+        for tabs in (device / "Library/Safari").glob("*Tabs.db*"):
+            tabs.unlink()
+        for tabs in (device / "Library/Safari").glob("BrowserState.db*"):
+            tabs.unlink()
+
     def shutdown(self):
         simctl("shutdown", self.udid, check=False)
 
@@ -136,17 +150,33 @@ class Simulator:
     # ---- screen and fingers (coordinates are screen points)
 
     def axe(self, *args, check=True, timeout=60):
-        for _ in range(3):  # the first input after a boot can time out once
+        for pause in (2, 5, 10, 20, 0):  # just after a boot, and on slow CI machines, the first calls can time out
             done = run([self._axe, *args, "--udid", self.udid], timeout=timeout, check=False)
-            if done.returncode == 0 or "Timed out creating" not in done.stderr:
+            if done.returncode == 0 or "timed out" not in done.stderr.lower():
                 break
-            time.sleep(2)
+            time.sleep(pause)
         if check and done.returncode:
             raise Problem(f"axe {args[0]} failed: {(done.stderr or done.stdout).strip()[:500]}")
         return done
 
     def tap(self, x, y):
         self.axe("tap", "-x", f"{x:.1f}", "-y", f"{y:.1f}")
+
+    def tap_label(self, words, wait=8):
+        """Tap by accessibility label, which also reaches into frames from other sites."""
+        end = time.time() + wait
+        while True:
+            shown = json.loads(self.axe("describe-ui", "--agent", "--web", "--view", "navigation").stdout)
+            shown = ((shown.get("data") or {}).get("capture")) or {}
+            rows = [row.split("|") for row in shown.get("rows", [])]  # ref|actions|role|label|value
+            match = [r for r in rows if len(r) > 3 and "tap" in r[1] and words.lower() in r[3].lower()]
+            if match:
+                ref = min(match, key=lambda r: len(r[3]))[0]
+                self.axe("tap", "--agent", "--snapshot-id", shown["snapshotID"], "--ref", ref)
+                return
+            if time.time() > end:
+                raise Problem(f"nothing on screen is labelled {words!r}")
+            time.sleep(0.5)
 
     def tap_all(self, points):
         steps = [part for x, y in points for part in ("--step", f"tap -x {x:.1f} -y {y:.1f}")]

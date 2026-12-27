@@ -6,6 +6,7 @@ import functools
 import http.server
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -31,7 +32,8 @@ def site():
 
 
 def thumbready(*args, **kw):
-    done = subprocess.run([sys.executable, "-m", "thumbready", *map(str, args)], text=True, capture_output=True, **kw)
+    device = os.environ.get("THUMBREADY_DEVICE", "iPhone 17")
+    done = subprocess.run([sys.executable, "-m", "thumbready", *map(str, args), "--device", device], text=True, capture_output=True, **kw)
     print(done.stdout, done.stderr)
     return done
 
@@ -48,6 +50,32 @@ def test_check_finds_exactly_the_known_faults(site, tmp_path, page, problems):
     assert {f["kind"]: [e["selector"] for e in f["elements"]] for f in found["findings"] if f["level"] == "problem"} == problems
     assert done.returncode == bool(problems)
     assert all((tmp_path / f["shot"]).stat().st_size for f in found["findings"] if f["shot"])
+
+
+def test_a_banner_is_in_the_way_until_it_is_closed_and_every_check_is_a_first_visit(site, tmp_path):
+    steps = tmp_path / "banner.steps"
+    steps.write_text("tap text=accept cookies")
+    url = f"{site}/banner.html"
+    closed = thumbready("check", url, "--keep", "--out", tmp_path / "closed", "--before", steps)
+    assert closed.returncode == 0
+    met = thumbready("check", url, "--keep", "--out", tmp_path / "met")
+    assert met.returncode == 1
+    assert "5 controls cannot be tapped" in met.stdout and "div#banner" in met.stdout
+
+
+def test_a_page_that_does_not_load_is_not_a_pass(tmp_path):
+    with socket.socket() as s:  # a port nobody listens on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    done = thumbready("check", f"http://127.0.0.1:{port}/", "--keep", "--out", tmp_path)
+    assert done.returncode == 2
+    assert "could not open" in done.stderr
+
+
+def test_an_error_page_is_named_and_not_a_pass(site, tmp_path):
+    done = thumbready("check", f"{site}/no-such-page.html", "--keep", "--out", tmp_path)
+    assert done.returncode == 1
+    assert "Error response" in done.stdout
 
 
 def test_steps_use_the_page_like_a_customer(site, tmp_path):

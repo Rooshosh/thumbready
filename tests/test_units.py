@@ -119,9 +119,9 @@ def test_commands_follow_the_page_to_its_new_process(safari):
 def test_report_escapes_what_came_from_the_page(tmp_path):
     finding = Finding("covered", "<img src=x onerror=alert(1)>", "a & b", "fix", shot='x".png', boxes=[[0, 0, 201, 437, "cover"]])
     sim = SimpleNamespace(model="iPhone 17", version="27.0")
-    page = report.write(tmp_path, "https://example.com/?a=<b>", sim, (402, 874), [finding], {"touched": 1, "fields": 0, "found": 3})
+    page = report.write(tmp_path, "https://example.com/", {"title": "<b>Shop", "url": "https://example.com/?a=<b>"}, sim, (402, 874), [finding], {"touched": 1, "fields": 0, "found": 3})
     text = page.read_text()
-    assert "<img src=x" not in text and "?a=<b>" not in text and "a &amp; b" in text and 'x&quot;.png' in text
+    assert "<img src=x" not in text and "?a=<b>" not in text and "<b>Shop" not in text and "a &amp; b" in text and 'x&quot;.png' in text
     assert "left:0.00%;top:0.00%;width:50.00%;height:50.00%" in text
     assert "2 controls were not checked" in text
     assert json.loads((tmp_path / "report.json").read_text())["findings"][0]["kind"] == "covered"

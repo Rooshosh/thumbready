@@ -6,7 +6,7 @@ from . import Problem
 
 MAX_CONTROLS = 120
 MAX_FIELDS = 12
-MAX_SCREENS = 25
+PATIENCE = 120  # seconds for the first pass over the controls
 
 
 @dataclass
@@ -39,12 +39,13 @@ class Moved(Exception):
 
 
 class Check:
-    def __init__(self, phone, url, out, prepare=None, log=print):
+    def __init__(self, phone, url, out, prepare=lambda: None, log=print):
         self.phone, self.url, self.out, self.prepare, self.log = phone, url, out, prepare, log
         self.findings, self.counts, self._shots = [], {"touched": 0, "fields": 0}, 0
 
     def run(self):
         self.load()
+        self.page = self.phone.js("({title: document.title, url: location.href})")
         self.shot("page")
         self.log("scrolling sideways")
         if not self.sideways():
@@ -60,13 +61,16 @@ class Check:
                     self.load()
         self.log("opening the keyboard in every field")
         self.fields()
+        if not self.counts["touched"] and not self.counts["fields"] and not self.findings:
+            self.findings.append(Finding(
+                "nothing", "There was nothing to touch", f"No link, button or field was within reach on “{self.page['title']}”.",
+                "Look at the screenshot: is this the page you meant, or an error page?", shot="page.png"))
         self.findings.sort(key=lambda f: f.level != "problem")
         return self.findings
 
     def load(self):
         self.phone.open(self.url)
-        if self.prepare:
-            self.prepare()
+        self.prepare()
 
     def shot(self, label=None):
         self._shots += 1
@@ -118,52 +122,37 @@ class Check:
 
     def controls(self):
         p = self.phone
-        suspects, latest, tested, ended = {}, {}, set(), False
+        latest, tested, covered = {}, set(), {}
         p.call("view")
-        document = p.documents
-        for _ in range(MAX_SCREENS):
+        document, started = p.documents, time.time()
+        while True:
             view, (top, bottom) = p.call("view"), p.zone()
-            aim = []
+            aim, suspects = [], []
             for c in p.call("controls"):
                 latest[c["id"]] = c
                 x, y = p.on_screen(c["x"], c["y"], view)
                 if c["id"] not in tested and 2 < x < p.size[0] - 2 and top + 2 < y < bottom - 2 and len(tested) < MAX_CONTROLS:
-                    if p.call("frameAt", c["id"]):
-                        suspects[c["id"]] = c
+                    tested.add(c["id"])
+                    frame = p.call("frameAt", c["id"])
+                    if frame:
+                        suspects.append((c, frame))
                     else:
                         aim.append((c, x, y))
-                    tested.add(c["id"])
-            for c, result in zip([a[0] for a in aim], self.touch(aim)):
+            for (c, _, _), result in zip(aim, self.touch(aim)):
                 if result["result"] != "hit":
-                    suspects[c["id"]] = c
-            ended = view["scrollY"] + view["innerHeight"] >= view["contentHeight"] - 2 or not p.scroll((bottom - top) * 0.7)
+                    suspects.append((c, result.get("by")))
+            for c, by in suspects:
+                self.look_again(c, by, covered)
+            now = p.call("view")
+            ended = now["scrollY"] + now["innerHeight"] >= now["contentHeight"] - 2 or not p.scroll((bottom - top) * 0.7, near=80)
             if p.documents != document:
                 raise Moved
-            if ended:
+            if ended or time.time() - started > PATIENCE or len(tested) >= MAX_CONTROLS:
                 break
+        if not ended:
+            self.counts["stopped_at"] = round(100 * (now["scrollY"] + now["innerHeight"]) / now["contentHeight"])
         self.counts["touched"] = len(tested)
         self.counts["found"] = len(latest)
-
-        # Once is not proof: a carousel moves, a header hides. Aim again, on its own, mid-screen.
-        covered = {}
-        for c in suspects.values():
-            e = p.bring(c)
-            if not e:
-                continue
-            x, y = p.on_screen(e["x"], e["y"])
-            top, bottom = p.zone()
-            if not (top < y < bottom and 0 < x < p.size[0]):
-                continue
-            by = p.call("frameAt", e["id"])
-            if not by:
-                result = self.touch([(e, x, y)])[0]
-                if result["result"] != "covered":
-                    continue
-                by = result["by"]
-            if by["id"] not in covered:
-                boxes = [self.outline(e)] + ([self.outline(by, "cover")] if by.get("box") else [])
-                covered[by["id"]] = (by, [], self.shot(), boxes)
-            covered[by["id"]][1].append(e)
         for by, under, shot, boxes in covered.values():
             self.findings.append(Finding(
                 "covered", f"{count(len(under), 'control')} cannot be tapped: something is on top",
@@ -171,7 +160,6 @@ class Check:
                 f"Move {by['selector']} away, or give it pointer-events: none if it is only decoration. If it is a banner "
                 "people close first, close it with --before and check again.",
                 elements=under + [by], shot=shot, boxes=boxes))
-
         if ended:
             self.under_safari(tested)
         small = [c for c in latest.values() if c["id"] in tested and not c["inSentence"] and min(c["box"][2:]) < 24]
@@ -181,6 +169,30 @@ class Check:
                 f"Under 24 px on one side: {names(small)}.",
                 "WCAG 2.2 asks for 24 by 24 px, or space around it; Apple recommends 44 by 44. Padding counts.",
                 level="note", elements=small))
+
+    def look_again(self, c, by, covered):
+        """Once is not proof: a carousel moves, a header hides. Aim again, at this one alone, mid-screen."""
+        p = self.phone
+        if by and by["id"] in covered and len(covered[by["id"]][1]) >= 3:
+            covered[by["id"]][1].append(c)  # the same thing in the way, proven three times already
+            return
+        e = p.bring(c)
+        if not e:
+            return
+        x, y = p.on_screen(e["x"], e["y"])
+        top, bottom = p.zone()
+        if not (top < y < bottom and 0 < x < p.size[0]):
+            return
+        by = p.call("frameAt", e["id"])
+        if not by:
+            result = self.touch([(e, x, y)])[0]
+            if result["result"] != "covered":
+                return
+            by = result["by"]
+        if by["id"] not in covered:
+            boxes = [self.outline(e)] + ([self.outline(by, "cover")] if by.get("box") else [])
+            covered[by["id"]] = (by, [], self.shot(), boxes)
+        covered[by["id"]][1].append(e)
 
     def touch(self, aim):
         """Touch each point with the page's own handlers held back, and say what each touch hit."""

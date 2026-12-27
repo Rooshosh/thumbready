@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marlow Bakery, with a banner</title>
+<style>
+  body { margin: 0; padding: 24px 20px; font: 17px/1.5 Georgia, serif }
+  a { display: inline-block; padding: 12px 0 }
+  input { font-size: 16px; padding: 12px }
+  #banner { position: fixed; inset: 0; padding: 200px 20px; background: #fffffff2 }  /* until it is closed, everything is under it */
+  #banner button { font-size: 17px; padding: 14px 22px }
+</style>
+<a href="/rye">Rye</a> <a href="/buns">Cardamom buns</a> <a href="/focaccia">Focaccia</a> <a href="/visit">Where we are</a>
+<p><input name="email" type="email"></p>
+<div id="banner"><button onclick="localStorage.closed = 1; document.getElementById('banner').remove()">Accept cookies</button></div>
+<script>if (localStorage.closed) document.getElementById('banner').remove()</script>
+</html>

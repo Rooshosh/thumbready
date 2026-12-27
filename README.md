@@ -5,6 +5,7 @@ Check a website with real touches in real iOS Safari.
 ```console
 $ thumbready check http://localhost:3000
 
+“Marlow Bakery” at http://localhost:3000/
 3 problems: 5 controls touched, keyboard opened in 2 fields
 
 ✗ The page slides sideways
@@ -66,7 +67,7 @@ echo 'tap text=accept' > banner.steps
 thumbready check https://example.com --before banner.steps
 ```
 
-Use `tap label=Accept` when the banner lives in an iframe.
+Every check starts as a first visit, with no cookies. Use `tap label=Accept` when the banner lives in an iframe.
 
 ## Use a page step by step
 
@@ -101,8 +102,11 @@ pages and expects exactly the faults that were put in them.
 ## Limits
 
 - A simulator has the Safari and keyboard of a real iPhone, but not its speed, memory or network.
+- Safari does not tell the HTTP status, so an error page with links on it is checked like any other. The report
+  names the page it saw.
 - `check` sees what is on the page when it loads. For menus and later steps in a form, use `run`.
-- At most 120 controls and 12 fields per page. The report says how many of the controls it saw were left out.
+- It stops touching after 120 controls or about two minutes, and opens the keyboard in at most 12 fields. The report
+  says how far down the page it got.
 - A page that listens for `pointerdown` on `window`, in the capture phase, hears the touches before thumbready
   can hold them back. This is rare.
 - A problem in the report means a finger ran into something. A clean report does not mean the design is good.
@@ -121,6 +125,7 @@ Useful if you build something similar:
 - Do not scroll with JavaScript before a synthetic tap. Safari can send the click to where the element used to be.
 - With the keyboard open in iOS 27, `visualViewport.offsetTop` can be hundreds of pixels off. In our measurements
   `pageTop - scrollY` matched the screen.
+- Dragging down at the top of a page is pull-to-refresh, and the document you were measuring is gone.
 - A drag that lifts while moving is a flick: 300 points of finger moved a page 506. Ending the stroke with a
   one-point wiggle, it moved 290.
 

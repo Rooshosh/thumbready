@@ -19,10 +19,12 @@ def read(source):
     return sys.stdin.read() if source == "-" else Path(source).read_text()
 
 
-def with_phone(args, work):
+def with_phone(args, work, first_visit=False):
     sim, running = Simulator.boot(args.device)
     sim.lock()
     try:
+        if first_visit:
+            sim.forget_sites()
         phone = Phone(sim)
         try:
             return work(phone)
@@ -42,18 +44,29 @@ def cmd_check(args):
     def work(phone):
         def log(doing):
             print(f"  {time.time() - started:4.0f} s  {doing}", flush=True)
-        prepare = (lambda: steps.Steps(phone, out).run(before)) if before else None
+        visits = []
+
+        def prepare():
+            """A check loads the page more than once, and a site may remember that its banner was closed."""
+            visits.append(1)
+            if before:
+                try:
+                    steps.Steps(phone, out).run(before)
+                except Problem:
+                    if len(visits) == 1:
+                        raise
         check = Check(phone, args.url, out, prepare, log)
         findings = check.run()
-        page = report.write(out, args.url, phone.sim, phone.size, findings, check.counts)
-        print(f"\n{report.verdict(findings)}: {report.summary(check.counts)}\n")
+        page = report.write(out, args.url, check.page, phone.sim, phone.size, findings, check.counts)
+        print(f"\n“{check.page['title']}” at {check.page['url']}")
+        print(f"{report.verdict(findings)}: {report.summary(check.counts)}\n")
         for f in findings:
             print(f"{'✗' if f.level == 'problem' else '·'} {f.title}\n  {f.detail}\n  Fix: {f.fix}\n")
         print(f"Report: {page}")
         return int(any(f.level == "problem" for f in findings))
 
     print(f"{args.device}, starting", flush=True)
-    return with_phone(args, work)
+    return with_phone(args, work, first_visit=True)
 
 
 def cmd_run(args):
