@@ -44,6 +44,7 @@ def thumbready(*args, **kw):
     ("broken", {"sideways": ["div.prices"], "covered": ["button.order", "div.badge"],
                 "zoom": ['input[name="name"]', 'input[name="email"]']}),
     ("shell", {"under-safari": ["a", "a", "a"]}),
+    ("dialog", {"covered": ["button.order", "dialog"]}),
     ("bar", {}),
     ("bar-end", {"covered": ["button", "button.send", "div.bar"]}),
     ("cards", {"covered": ["a.cake", "a.offers"], "cut-off": ['input[name="when"]']}),

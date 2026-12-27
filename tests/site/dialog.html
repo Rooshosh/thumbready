@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bakery that opens with a window</title>
+<style>
+  body { margin: 20px; font: 17px/1.5 Georgia, serif }
+  button { height: 48px; padding: 0 20px; font: inherit }
+  dialog { width: 280px; height: 300px }
+</style>
+<div style="height: 330px"><h1>Marlow Bakery</h1></div>
+<button class="order">Order for tomorrow</button>  <!-- in the way of visitors too, so it is reported -->
+<dialog><p>Ten per cent off today.</p><button class="close">Close</button></dialog>
+<script>document.querySelector('dialog').showModal()</script>
+</html>
