@@ -59,6 +59,7 @@ administrator password. The simulator has no window and does not take over your 
 | **You cannot see what you type** | Opens the keyboard in each field and measures what is left of the screen |
 | **The phone gets a shrunken desktop page** | Reads the width Safari laid the page out at |
 | **The end of a field is cut off** | Compares each field with the panel around it. Typical of date fields |
+| **The page opens in the wrong place** | Opens it in a Safari that has just started, and once more if it is not at the top |
 | The keyboard does not open | Taps the field twice and waits. A note, or a problem if it opens in no field at all |
 | Controls under 24 px | Measures them. A note, never a failure |
 
@@ -148,6 +149,8 @@ Useful if you build something similar:
   `appearance: none` stopped it in our measurements. `min-width: 0` and `max-width: 100%` did not.
 - Safari does not notice touch listeners that are added to a page at rest, so touches never reach them. Change something
   on the page afterwards, such as adding and removing an element with a listener of its own.
+- In a Safari that has just started, the first page has a window of 0 by 0 px for about a tenth of a second or more. Scripts that
+  read `innerHeight` at load get 0. You will not see this on your own phone, where Safari is already running.
 - Dragging down at the top of a page is pull-to-refresh, and the document you were measuring is gone.
 - A drag that lifts while moving is a flick: 300 points of finger moved a page 506. Ending the stroke with a
   one-point wiggle, it moved 290.

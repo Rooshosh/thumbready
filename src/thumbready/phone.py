@@ -110,12 +110,21 @@ class Phone:
         raise Problem(f"{url} did not finish loading in Safari within 60 s")
 
     def settle(self, limit=6):
-        """Until the page's height has held still for half a second."""
+        """Until the page has a window and its height and place have held still for half a second.
+        Safari shows the first page after a cold start in a window of 0 by 0 for a moment."""
         last, same, end = None, 0, time.time() + limit
         while same < 2 and time.time() < end:
             time.sleep(0.25)
-            now = self.js("document.documentElement.scrollHeight")
-            same, last = (same + 1 if now == last else 0), now
+            now = self.js("[innerHeight, document.documentElement.scrollHeight, Math.round(scrollY)]")
+            same, last = (same + 1 if now == last and now[0] else 0), now
+
+    def to_top(self):
+        """Scroll to the beginning of the page. Returns how far from it the page stays."""
+        for _ in range(3):
+            away = self.call("view")["scrollY"]
+            if away <= 12 or not self.scroll(-away):
+                break
+        return self.call("view")["scrollY"]
 
     # ---- geometry
 

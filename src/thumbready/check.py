@@ -47,7 +47,7 @@ class Check:
         self.silent, self.restless = [], []
 
     def run(self):
-        self.load()
+        self.first_visit()
         self.page = self.phone.js("({title: document.title, url: location.href})")
         self.shot("page")
         self.log("scrolling sideways")
@@ -74,6 +74,27 @@ class Check:
     def limited(self):
         """Did a limit, and not the page, keep a part of it from being checked?"""
         return "stopped_at" in self.counts or self.max_fields is not None and self.counts.get("fields_found", 0) > self.max_fields
+
+    def first_visit(self):
+        """Safari has just started, as on many a visitor's phone. Does the page open at its beginning?"""
+        p = self.phone
+        p.open(self.url)
+        down = p.call("view")["scrollY"]
+        if down > 40 and not p.js("location.hash"):
+            shot = self.shot()
+            p.open(self.url)
+            again = p.call("view")["scrollY"]
+            if abs(again - down) > 40:
+                self.findings.append(Finding(
+                    "opens-down", f"On a first visit the page opens {down} px down",
+                    f"In a Safari that had just started, the page came up {down} px from its beginning. Opened again, it was at {again} px.",
+                    "When Safari has just started, the page has a window of 0 by 0 px for a moment. Do not scroll or place things "
+                    "from innerHeight, innerWidth or svh until they are above 0.", shot=shot))
+            else:
+                self.findings.append(Finding(
+                    "opens-down", f"The page opens {down} px down", "It does so on every visit, not at its beginning.",
+                    "Fine if it is meant that way, as in a chat.", level="note", shot=shot))
+        self.prepare()
 
     def load(self):
         self.phone.open(self.url)
@@ -132,6 +153,7 @@ class Check:
         latest, tested, covered = {}, set(), {}
         self.silent, self.restless = [], []  # controls whose touch never arrived, and controls that would not hold still
         p.wake()
+        above = p.to_top()  # wherever the page or the steps before this left it
         document, started = p.documents, time.time()
         while True:
             view, (top, bottom) = p.call("view"), p.zone()
@@ -176,6 +198,11 @@ class Check:
                 f"Move {by['selector']} away, or give it pointer-events: none if it is only decoration. If it is a banner "
                 "people close first, close it with --before and check again.",
                 elements=under + [by], shot=shot, boxes=boxes))
+        if above > 40:
+            self.findings.append(Finding(
+                "no-way-up", "The page does not scroll up to its beginning",
+                f"Dragging down left it {above} px from there. What is above was not checked.",
+                "Look for a script or scroll snapping that moves the page back.", shot=self.shot()))
         if self.silent:
             self.findings.append(Finding(
                 "no-answer", f"{count(len(self.silent), 'control')} did not answer a touch",

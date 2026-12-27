@@ -45,6 +45,8 @@ def thumbready(*args, **kw):
                 "zoom": ['input[name="name"]', 'input[name="email"]']}),
     ("shell", {"under-safari": ["a", "a", "a"]}),
     ("sticky", {"zoom": ['input[name="small"]']}),
+    ("first-visit", {"opens-down": []}),
+    ("chat", {}),
     ("dialog", {"covered": ["button.order", "dialog"]}),
     ("bar", {}),
     ("bar-end", {"covered": ["button", "button.send", "div.bar"]}),

@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["bar or cards or dialog", "good or address or broken or shell or sticky", "not known_faults"]
+        part: ["bar or cards or dialog or chat or first-visit", "good or address or broken or shell or sticky", "not known_faults"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6

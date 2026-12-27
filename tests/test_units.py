@@ -170,6 +170,9 @@ class SlowPhone:
     def wake(self):
         pass
 
+    def to_top(self):
+        return 0
+
     def js(self, code):
         pass
 
@@ -467,3 +470,16 @@ def test_full_lifts_the_limits_and_a_limited_check_knows_it(monkeypatch, tmp_pat
     check = Check(ManyFields(MAX_FIELDS + 5), "http://x", tmp_path, full=full)
     check.fields()
     assert (check.counts["fields"], check.limited()) == (opened, limited)
+
+
+@pytest.mark.parametrize("places, hash, expected", [
+    ([0], "", []), ([4086, 0], "", [("opens-down", "problem")]), ([4086, 4086], "", [("opens-down", "note")]), ([4086], "#visit", [])])
+def test_a_page_that_opens_in_the_wrong_place_is_told_from_one_that_means_to(tmp_path, places, hash, expected):
+    phone, left = SlowPhone(0), list(places)
+    phone.open = lambda url: setattr(phone, "at", left.pop(0))
+    phone.call = lambda name: {"scrollY": phone.at}
+    phone.js = lambda code: hash
+    check = Check(phone, "http://x", tmp_path)
+    check.first_visit()
+    assert [(f.kind, f.level) for f in check.findings] == expected
+    assert not left
