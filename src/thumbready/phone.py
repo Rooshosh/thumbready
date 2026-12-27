@@ -158,7 +158,10 @@ class Phone:
     def zone(self):
         """The part of the screen (top, bottom) where a touch goes to the page, not to Safari's own bars."""
         top, bottom = self.origin()[1], self.size[1] - 20  # the home indicator owns the last strip
-        for e in self.sim.elements():
+        elements = self.sim.elements()
+        # Folded to a small capsule, the bar also takes touches just above it: they unfold it and the page hears nothing.
+        self.folded = not any(e["id"].startswith("BackButton") and e["frame"][3] for e in elements)
+        for e in elements:
             if e["id"].startswith(SAFARI_BARS) and e["frame"][3]:
                 y, h = e["frame"][1], e["frame"][3]
                 if y > self.size[1] / 2:
@@ -179,7 +182,11 @@ class Phone:
         points = max(points, -before)  # a drag down at the very top is pull-to-refresh
         w, h = self.size
         moved = 0
-        while abs(points - moved) > near:  # iOS ignores the first ten points or so of each drag
+        for _ in range(3 + int(abs(points) / (h * 0.3))):  # and not for ever, whatever the page does meanwhile
+            # iOS ignores the first ten points or so of each drag, and a finger that moves only a little may be taken
+            # for a long press. So the last few points are left, unless a few were all that was asked for.
+            if abs(points - moved) <= (max(near, 40) if moved else near):
+                break
             step = max(-h * 0.56, min(h * 0.56, points - moved))
             for x in (w * 0.5, w * 0.12):  # a map may own the middle; nearer the edge is Safari's Back gesture
                 self.sim.drag(x, h * 0.5 + step / 2, x, h * 0.5 - step / 2)
@@ -195,6 +202,7 @@ class Phone:
     def bring(self, element, to=None):
         """Scroll until the element is comfortably on screen, or about as far down it as `to` says (0 to 1), as far as
         the page goes. Returns its description, or None if it is gone."""
+        was = None
         for _ in range(4):
             e = self.call("where", element["id"])
             if not e:
@@ -202,7 +210,10 @@ class Phone:
             y = self.on_screen(e["x"], e["y"])[1]
             top, bottom = self.zone()
             goal = top + (bottom - top) * (to or 0.5)
-            if e["pinned"] or (abs(y - goal) <= 60 if to else top + 60 <= y <= bottom - 60):
+            # What sticks to its section still has to be scrolled to, until it no longer follows the page.
+            stays = e["pinned"] and (top < y < bottom or was is not None and abs(y - was) < 3)
+            was = y
+            if stays or (abs(y - goal) <= 60 if to else top + 60 <= y <= bottom - 60):
                 return e
             if abs(self.scroll(y - goal, near=40 if to else 60)) <= 3:
                 return self.call("where", element["id"])

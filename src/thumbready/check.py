@@ -130,14 +130,18 @@ class Check:
         while True:
             view, (top, bottom) = p.call("view"), p.zone()
             aim, suspects = [], []
+            at_end = view["scrollY"] + view["innerHeight"] >= view["contentHeight"] - 2
             for c in p.call("controls"):
                 latest[c["id"]] = c
                 x, y = p.on_screen(c["x"], c["y"], view)
+                edge = p.folded and bottom - 24 < y < bottom
+                if edge and not at_end:
+                    continue  # the next screen has it higher up, away from Safari's bar
                 if c["id"] not in tested and 2 < x < p.size[0] - 2 and top + 2 < y < bottom - 2 and len(tested) < MAX_CONTROLS:
                     tested.add(c["id"])
                     frame = p.call("frameAt", c["id"])
-                    if frame:
-                        suspects.append((c, frame))
+                    if frame or edge:
+                        suspects.append((c, frame))  # looked at alone, further up if the page allows
                     else:
                         aim.append((c, x, y))
             for (c, _, _), result in zip(aim, self.touch(aim)):
@@ -147,7 +151,7 @@ class Check:
                 self.look_again(c, by, covered)
             if suspects:  # back to where we were, or the controls in between would be skipped
                 away = view["scrollY"] - p.call("view")["scrollY"]
-                if abs(away) > 12:
+                if abs(away) > 40:
                     p.scroll(away)
             now = p.call("view")
             ended = now["scrollY"] + now["innerHeight"] >= now["contentHeight"] - 2 or not p.scroll((bottom - top) * 0.7, near=80)
@@ -280,18 +284,23 @@ class Check:
         self.counts["fields_found"] = len(todo)
         zoomed, hidden, over, unchecked = [], [], [], []
         covered = {(e["selector"], e["text"]) for f in self.findings if f.kind == "covered" for e in f.elements}
-        for n in range(min(len(todo), MAX_FIELDS)):
-            fields = p.call("fields")  # ids belong to a document, and a zoom makes us load a new one
-            if n >= len(fields):
-                break
-            e = p.bring(fields[n])
-            if not e or (e["selector"], e["text"]) in covered:
+        unreached = []
+        for name, first in list(self.named(todo).items())[:MAX_FIELDS]:
+            if name[:2] in covered:
                 continue
-            x, y = p.on_screen(e["x"], e["y"])
+            # Ids belong to a document, and a zoom makes us load a new one. Places in the list do not last either: a page
+            # may hide a field while it scrolls.
+            found = self.named(p.call("fields")).get(name)
+            if not found:
+                self.load()
+                found = self.named(p.call("fields")).get(name)
+            e = found and p.bring(found)
+            x, y = p.on_screen(e["x"], e["y"]) if e and "x" in e else (0, 0)
             top, bottom = p.zone()
-            now = keys = None
-            if top < y < bottom and 0 < x < p.size[0] and not p.call("frameAt", e["id"]):
-                now, keys = self.open_keyboard(e, x, y)
+            if not (top < y < bottom and 0 < x < p.size[0]) or p.call("frameAt", e["id"]):
+                unreached.append(first)
+                continue
+            now, keys = self.open_keyboard(e, x, y)
             if not keys:
                 unchecked.append(e)  # said out loud below: skipping it in silence would look like a pass
                 p.js("document.activeElement?.blur(), 1")
@@ -310,6 +319,11 @@ class Check:
             else:
                 p.js("document.activeElement?.blur(), 1")
                 time.sleep(0.6)
+        if unreached:
+            self.findings.append(Finding(
+                "not-reached", f"{count(len(unreached), 'field')} could not be reached",
+                f"{names(unreached)} did not come within reach by scrolling, so what happens while typing there is not checked.",
+                "Fine if the page shows it later. Otherwise try it on a phone and see.", level="note", elements=unreached))
         if unchecked:
             self.findings.append(Finding(
                 "no-keyboard", f"The keyboard did not open in {count(len(unchecked), 'field')}",
@@ -335,6 +349,17 @@ class Check:
                 "typing-covered", "Something covers the field while you type",
                 f"With the keyboard open, {name(e['by'])} is on top of {name(e)}.",
                 f"Hide {e['by']['selector']} while a field has focus.", elements=[e, e["by"]], shot=shot, boxes=boxes))
+
+    @staticmethod
+    def named(fields):
+        """The fields by selector, text and which of its kind it is, in the order of the page."""
+        found = {}
+        for f in fields:
+            n = 1
+            while (f["selector"], f["text"], n) in found:
+                n += 1
+            found[f["selector"], f["text"], n] = f
+        return found
 
     def open_keyboard(self, e, x, y, patience=8):
         """Tap a field and wait until it has focus and the keyboard is up. Slow machines need seconds."""

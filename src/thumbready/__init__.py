@@ -1,6 +1,6 @@
 """Check a website with real touches in real iOS Safari."""
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 
 class Problem(Exception):

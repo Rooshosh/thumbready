@@ -137,6 +137,7 @@ class SlowPhone:
     """One text field, under 16 px, on a phone whose keyboard needs a while. `opens_after` counts looks at the screen."""
     size = (402, 874)
     documents = 1
+    folded = False
 
     def __init__(self, opens_after):
         self.left, self.taps = opens_after, 0
@@ -432,3 +433,29 @@ def test_a_page_replaced_at_the_wrong_moment_is_asked_again(error, works):
     else:
         with pytest.raises(Problem):
             phone.call("view")
+
+
+def test_a_field_is_not_skipped_or_counted_twice_when_the_page_hides_another(monkeypatch, tmp_path):
+    freeze(monkeypatch)
+    phone, tapped = ManyFields(4), []
+    phone.sim.tap = lambda x, y: tapped.append(phone.aim)
+
+    def bring(e):
+        phone.aim = e["selector"]
+        phone.shown = phone.fields[1:]  # scrolling away from the top hides the first
+        return e
+    phone.shown, phone.bring, real = phone.fields, bring, phone.call
+    phone.call = lambda name, *args: phone.shown if name == "fields" else real(name, *args)
+    check = Check(phone, "http://x", tmp_path)
+    check.fields()
+    assert tapped == [f["selector"] for f in phone.fields]
+    assert (check.counts["fields"], check.findings) == (4, [])
+
+
+def test_a_field_out_of_reach_is_said_to_be_so(monkeypatch, tmp_path):
+    freeze(monkeypatch)
+    phone = ManyFields(2)
+    phone.on_screen = lambda x, y, view=None: (x, 2000)
+    check = Check(phone, "http://x", tmp_path)
+    check.fields()
+    assert [(f.kind, f.level, len(f.elements)) for f in check.findings] == [("not-reached", "note", 2)]

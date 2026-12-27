@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fields further down</title>
+<style>
+  body { margin: 0; font: 17px/1.5 Georgia, serif }
+  input { display: block; width: 300px; height: 48px; margin: 0 20px 16px; font-size: 16px }
+</style>
+<label>First<input name="first"></label>
+<div style="height: 1500px"></div>
+<section style="position: sticky; top: 0; height: 600px; padding-top: 250px; background: #e8eef6">  <!-- no fault: one scrolls to it -->
+  <input name="late">
+  <input name="small" style="font-size: 13px">  <!-- fault -->
+</section>
+<div style="height: 900px"></div>
+<script>
+  // The first field hides once the page has moved, so the list of fields gets shorter underway.
+  addEventListener('scroll', () => document.querySelector('[name=first]').style.visibility = scrollY > 300 ? 'hidden' : '')
+</script>
+</html>

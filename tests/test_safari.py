@@ -44,6 +44,7 @@ def thumbready(*args, **kw):
     ("broken", {"sideways": ["div.prices"], "covered": ["button.order", "div.badge"],
                 "zoom": ['input[name="name"]', 'input[name="email"]']}),
     ("shell", {"under-safari": ["a", "a", "a"]}),
+    ("sticky", {"zoom": ['input[name="small"]']}),
     ("dialog", {"covered": ["button.order", "dialog"]}),
     ("bar", {}),
     ("bar-end", {"covered": ["button", "button.send", "div.bar"]}),
@@ -54,6 +55,8 @@ def test_check_finds_exactly_the_known_faults(site, tmp_path, page, problems):
     found = json.loads((tmp_path / "report.json").read_text())
     assert {f["kind"]: [e["selector"] for e in f["elements"]] for f in found["findings"] if f["level"] == "problem"} == problems
     assert done.returncode == bool(problems)
+    counts, out_of_reach = found["counts"], len(problems.get("under-safari", []))  # those are reported, not touched
+    assert (counts["touched"] + out_of_reach, counts["fields"]) == (counts["found"], counts["fields_found"])
     assert all((tmp_path / f["shot"]).stat().st_size for f in found["findings"] if f["shot"])
 
 
