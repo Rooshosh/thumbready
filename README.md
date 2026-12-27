@@ -115,7 +115,8 @@ pages and expects exactly the faults that were put in them.
   names the page it saw.
 - `check` sees what is on the page when it loads. For menus and later steps in a form, use `run`.
 - It stops touching after 120 controls or about two minutes, and opens the keyboard in at most 12 fields. The report
-  says how far down the page it got.
+  says how many controls or fields were not checked, and how far down the page it got. Leaving some out does not
+  fail the check.
 - A page that listens for `pointerdown` on `window`, in the capture phase, hears the touches before thumbready
   can hold them back. This is rare.
 - A problem in the report means a finger ran into something. A clean report does not mean the design is good.

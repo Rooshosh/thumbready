@@ -30,10 +30,17 @@ def verdict(findings):
     return f"{problems} problem{'s' * (problems != 1)}" if problems else "Thumb-ready"
 
 
+def _unchecked(n, noun):
+    return f"{n} {noun if n == 1 else noun + 's'} {'was' if n == 1 else 'were'} not checked"
+
+
 def summary(counts):
     text = f"{counts['touched']} control{'s' * (counts['touched'] != 1)} touched, keyboard opened in {counts['fields']} field{'s' * (counts['fields'] != 1)}"
     if counts.get("found", 0) > counts["touched"]:
-        text += f"; {counts['found'] - counts['touched']} controls were not checked"
+        text += "; " + _unchecked(counts["found"] - counts["touched"], "control")
+    left = counts.get("fields_found", counts["fields"]) - counts["fields"]
+    if left > 0:
+        text += "; " + _unchecked(left, "field")
     if counts.get("stopped_at"):
         text += f"; stopped {counts['stopped_at']}% of the way down"
     return text

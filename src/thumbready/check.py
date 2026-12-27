@@ -249,6 +249,7 @@ class Check:
         p = self.phone
         self.load()
         todo = p.call("fields")
+        self.counts["fields_found"] = len(todo)
         zoomed, hidden, over, unchecked = [], [], [], []
         covered = {(e["selector"], e["text"]) for f in self.findings if f.kind == "covered" for e in f.elements}
         for n in range(min(len(todo), MAX_FIELDS)):

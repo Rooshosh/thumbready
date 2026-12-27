@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from thumbready import Problem, report, simulator, steps
-from thumbready.check import Check, Finding
+from thumbready.check import MAX_FIELDS, Check, Finding
 from thumbready.inspector import Gone, connect
 
 
@@ -180,6 +180,88 @@ def test_a_slow_keyboard_is_waited_for_and_a_missing_one_is_reported(monkeypatch
     check = Check(SlowPhone(opens_after), "http://x", tmp_path)
     check.fields()
     assert [(f.kind, f.level) for f in check.findings] == expected
+
+
+class ManyFields:
+    """Text fields whose keyboards open at once. `zoom` is a field index Safari zooms on."""
+    size = (402, 874)
+    documents = 1
+
+    def __init__(self, n, zoom=None):
+        self.fields = [{
+            "id": i, "selector": f'input[name="f{i + 1}"]', "text": "", "x": 100, "y": 200,
+            "box": [50, 190, 300, 40], "font": 13 if i == zoom else 16,
+            "scale": 1.23 if i == zoom else 1, "left": 0, "top": 0, "on": True, "by": None,
+        } for i in range(n)]
+        self.sim = SimpleNamespace(tap=lambda *a: None, screenshot=lambda path: None)
+
+    def keys(self):
+        return {"space": (200, 800, 780)}
+
+    def call(self, name, *args):
+        if name == "fields":
+            return self.fields
+        if name in ("focused", "where"):
+            return self.fields[args[0]]
+        return None
+
+    def bring(self, e):
+        return e
+
+    def on_screen(self, x, y, view=None):
+        return x, y + 62
+
+    def zone(self):
+        return 62, 780
+
+    def open(self, url):
+        pass
+
+    def js(self, code):
+        pass
+
+
+def freeze(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr("time.time", lambda: clock[0])
+    monkeypatch.setattr("time.sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+
+
+@pytest.mark.parametrize("n, phrase", [
+    (MAX_FIELDS, None),
+    (MAX_FIELDS + 1, "1 field was not checked"),
+    (MAX_FIELDS + 2, "2 fields were not checked"),
+])
+def test_fields_past_the_limit_are_said_to_be_unchecked(monkeypatch, tmp_path, n, phrase):
+    assert MAX_FIELDS == 12  # README Limits states this number
+    freeze(monkeypatch)
+    check = Check(ManyFields(n), "http://x", tmp_path)
+    check.fields()
+    assert check.findings == []  # the limit is not a problem, so the check still passes
+    assert (check.counts["fields"], check.counts["fields_found"]) == (min(n, MAX_FIELDS), n)
+    counts = {**check.counts, "touched": n, "found": n}
+    summary = report.summary(counts)
+    assert report.verdict(check.findings) == "Thumb-ready"
+    assert (phrase in summary) if phrase else "not checked" not in summary
+    sim = SimpleNamespace(model="iPhone 17 Pro", version="27.0")
+    page = report.write(tmp_path, "http://x/", {"title": "Fourteen fields", "url": "http://x/"}, sim, ManyFields.size, check.findings, counts)
+    text = page.read_text()
+    saved = json.loads((tmp_path / "report.json").read_text())
+    assert "Thumb-ready" in text
+    assert saved["counts"]["fields_found"] - saved["counts"]["fields"] == max(0, n - MAX_FIELDS)
+    if phrase:
+        assert phrase in text and phrase in f"{report.verdict(check.findings)}: {summary}"
+    else:
+        assert "not checked" not in text
+
+
+def test_a_fault_in_a_checked_field_still_fails_when_later_fields_are_left_out(monkeypatch, tmp_path):
+    freeze(monkeypatch)
+    check = Check(ManyFields(MAX_FIELDS + 2, zoom=0), "http://x", tmp_path)
+    check.fields()
+    assert [(f.kind, f.level) for f in check.findings] == [("zoom", "problem")]
+    assert report.verdict(check.findings) == "1 problem"
+    assert "2 fields were not checked" in report.summary({**check.counts, "touched": 14, "found": 14})
 
 
 @pytest.mark.parametrize("answer, expected, touched", [
