@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from thumbready import Problem, report, simulator, steps
+from thumbready import Problem, cli, report, simulator, steps
 from thumbready.check import MAX_FIELDS, Check, Finding
 from thumbready.inspector import Gone, connect
 
@@ -330,6 +330,57 @@ def test_the_phone_gets_the_newest_ios_it_can_run(monkeypatch):
     assert simulator.newest_runtime("iPhone Duo")["version"] == "27.1"
     with pytest.raises(Problem, match="iPhone 16, iPhone 17, iPhone Duo"):
         simulator.newest_runtime("iPhone 99")
+
+
+@pytest.mark.parametrize("command, error, tries, works", [
+    ("describe-ui", "Accessibility preparation deadline expired after framework loading", 2, True),
+    ("tap", "Error: deadline expired", 1, False),
+    ("draw", "AXe lost contact with its input service, so the result is unknown.", 1, False),
+    ("batch", "Step 3 failed: [tap]\nInput stopped. Some input may have been sent", 1, False)])
+def test_only_what_is_harmless_twice_is_repeated(monkeypatch, command, error, tries, works):
+    calls = []
+
+    def run(args, **kw):
+        calls.append(args)
+        return SimpleNamespace(returncode=len(calls) == 1, stderr=error, stdout="")
+    monkeypatch.setattr(simulator, "run", run)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    sim = simulator.Simulator.__new__(simulator.Simulator)
+    sim.udid, sim._axe = "OURS", "axe"
+    if works:
+        sim.axe(command)
+    else:
+        with pytest.raises(simulator.CutOff if "Input stopped" in error or "unknown" in error else Problem):
+            sim.axe(command)
+    assert len(calls) == tries
+
+
+@pytest.mark.parametrize("first_visit, cuts, tries, works", [(True, 1, 2, True), (True, 2, 2, False), (False, 1, 1, False)])
+def test_a_check_starts_over_once_after_a_cut_off_touch_and_a_run_never_does(monkeypatch, first_visit, cuts, tries, works):
+    restarts = []
+    sim = SimpleNamespace(lock=lambda: None, lift_stuck_finger=lambda: None, forget_sites=lambda: None, shutdown=lambda: None,
+                          restart=lambda: restarts.append(1))
+    monkeypatch.setattr(cli.Simulator, "boot", lambda device: (sim, True))
+    monkeypatch.setattr(cli, "Phone", lambda sim: SimpleNamespace(close=lambda: None))
+    seen = []
+
+    def tap(text):
+        seen.append(text)
+        if len(seen) <= cuts:
+            raise simulator.CutOff("cut off")
+
+    def work(phone):  # through the steps, which add the line number and must not hide what kind of error it was
+        s = steps.Steps(phone, None)
+        s.do_tap = tap
+        s.run("tap button")
+        return "done"
+    args = SimpleNamespace(device="iPhone 17", keep=True)
+    if works:
+        assert cli.with_phone(args, work, first_visit) == "done"
+    else:
+        with pytest.raises(simulator.CutOff, match="line 1"):
+            cli.with_phone(args, work, first_visit)
+    assert (len(seen), len(restarts)) == (tries, tries - 1)
 
 
 def test_steps_name_the_line_that_failed():

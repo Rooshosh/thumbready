@@ -7,7 +7,7 @@ from pathlib import Path
 from . import Problem, __version__, report, simulator, steps
 from .check import Check
 from .phone import Phone
-from .simulator import DEFAULT_DEVICE, Simulator
+from .simulator import DEFAULT_DEVICE, CutOff, Simulator
 
 
 def folder(url):
@@ -20,17 +20,24 @@ def read(source):
 
 
 def with_phone(args, work, first_visit=False):
+    """`first_visit` work starts from nothing and submits nothing, so when a touch is cut off it can start over, once."""
     sim, running = Simulator.boot(args.device)
     sim.lock()
     try:
         sim.lift_stuck_finger()
-        if first_visit:
-            sim.forget_sites()
-        phone = Phone(sim)
-        try:
-            return work(phone)
-        finally:
-            phone.close()
+        for last in (not first_visit, True):
+            if first_visit:
+                sim.forget_sites()
+            phone = Phone(sim)
+            try:
+                return work(phone)
+            except CutOff:
+                if last:
+                    raise
+                print("thumbready: a touch was cut off halfway; restarting the simulator and starting the check over", flush=True)
+            finally:
+                phone.close()
+            sim.restart()  # the finger may still be down, and AXe does not always leave a record of it
     finally:
         if not running and not args.keep:
             sim.shutdown()
@@ -53,8 +60,8 @@ def cmd_check(args):
             if before:
                 try:
                     steps.Steps(phone, out).run(before)
-                except Problem:
-                    if len(visits) == 1:
+                except Problem as e:
+                    if len(visits) == 1 or isinstance(e, CutOff):
                         raise
         check = Check(phone, args.url, out, prepare, log)
         findings = check.run()

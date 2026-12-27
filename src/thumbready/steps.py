@@ -37,7 +37,7 @@ class Steps:
             try:
                 result = step(rest.strip())
             except Problem as e:
-                raise Problem(f"line {number}, {line}: {e}")
+                raise type(e)(f"line {number}, {line}: {e}")
             print(line if result is None else f"{line}\n  {result}", flush=True)
 
     def do_open(self, url):

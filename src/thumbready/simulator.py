@@ -22,12 +22,17 @@ DEFAULT_DEVICE = "iPhone 17"
 # AXe (https://github.com/cameroncooke/AXe, GPL-3.0) is a separate program: it is
 # downloaded on first use and run as a command, never linked or redistributed.
 AXE_VERSION = "2.3.0"
+HARMLESS = ("settings", "describe-ui")  # AXe commands that can be repeated without touching anything twice
 AXE_URL = f"https://github.com/cameroncooke/AXe/releases/download/v{AXE_VERSION}/AXe-macOS-v{AXE_VERSION}-universal.tar.gz"
 AXE_SHA256 = "30ce35792b98bf65374383ff68c764a55241402b4948f8bf660b156ddcb0357a"
 
 
 class TimedOut(Problem):
     pass
+
+
+class CutOff(Problem):
+    """A touch was stopped halfway, which happens on a very busy Mac. What it did is unknown, so it is never repeated blindly."""
 
 
 def run(args, timeout=120, check=True):
@@ -124,13 +129,16 @@ class Simulator:
     def lift_stuck_finger(self):
         """A run that is cut off in the middle of a touch leaves AXe refusing every later one on this phone, because
         the finger may still be down. A restart lifts it, and then AXe's record of it can go. Call with the lock held."""
-        records = [r for r in stuck_records() if r[1] == self.udid]
-        if records:
+        if any(udid == self.udid for _, udid in stuck_records()):
             print("thumbready: an earlier run was cut off in the middle of a touch; restarting the simulator", flush=True)
-            simctl("shutdown", self.udid, check=False)
-            for path, _ in records:
+            self.restart()
+
+    def restart(self):
+        simctl("shutdown", self.udid, check=False)
+        for path, udid in stuck_records():
+            if udid == self.udid:
                 path.unlink(missing_ok=True)
-            self._start()
+        self._start()
 
     def _write_preferences(self):
         """Autocorrect and first-run sheets would change what a check types and taps."""
@@ -180,14 +188,18 @@ class Simulator:
         for pause in (2, 5, 10, 20, 0):  # just after a boot, and on slow CI machines, the first calls can time out
             try:
                 done = run([self._axe, *args, "--udid", self.udid], timeout=timeout, check=False)
-                if done.returncode == 0 or "timed out" not in done.stderr.lower():
+                late = "timed out" in done.stderr.lower() or args[0] in HARMLESS and "deadline expired" in done.stderr
+                if done.returncode == 0 or not late:
                     break
             except TimedOut:  # a touch may have landed all the same, so only repeat what is harmless twice
-                if args[0] not in ("settings", "describe-ui") or not pause:
+                if args[0] not in HARMLESS or not pause:
                     raise
             time.sleep(pause)
         if done.returncode and "quarantined" in done.stderr:
-            raise Problem("a touch was cut off halfway and the simulator needs a restart; the next thumbready command does that")
+            raise CutOff("a touch was cut off halfway and the simulator needs a restart; the next thumbready command does that")
+        if done.returncode and ("result is unknown" in done.stderr or check and "Input stopped" in done.stderr):
+            raise CutOff(f"axe {args[0]} was cut off halfway, so some of the touches may have landed; is this Mac very busy? "
+                         f"{done.stderr.strip()[:300]}")
         if check and done.returncode:
             raise Problem(f"axe {args[0]} failed: {(done.stderr or done.stdout).strip()[:500]}")
         return done
