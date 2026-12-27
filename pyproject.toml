@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "thumbready"
+version = "0.1.0"
+description = "Check a website with real touches in real iOS Safari"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Henrik Reusch" }]
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["ios", "safari", "mobile", "testing", "simulator", "accessibility", "coding-agents"]
+classifiers = ["Environment :: MacOS X", "Operating System :: MacOS", "Topic :: Software Development :: Testing"]
+
+[project.scripts]
+thumbready = "thumbready.cli:main"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE"]

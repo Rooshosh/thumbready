@@ -1,0 +1,20 @@
+# Order from the good page, the way a customer would.
+open {site}/good.html
+tap text=order for tomorrow
+expect document.title === 'ordered'
+tap input[name=name]
+type Åse Lund 42!
+expect document.activeElement.value === 'Åse Lund 42!'
+done
+tap input[name=email]
+type ase@example.com
+expect document.activeElement.value === 'ase@example.com'
+shot order.png
+done
+scroll up 300
+rotate landscape
+tap text=where we are
+expect location.hash === '#visit'
+rotate portrait
+back
+expect location.hash === ''

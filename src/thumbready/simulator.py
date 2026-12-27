@@ -1,0 +1,193 @@
+"""The simulator thumbready owns, and AXe, which puts fingers on its screen."""
+import fcntl
+import hashlib
+import io
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import tarfile
+import time
+import urllib.request
+from pathlib import Path
+
+from . import Problem
+
+PREFIX = "thumbready "
+CACHE = Path(os.environ.get("THUMBREADY_HOME", "~/.cache/thumbready")).expanduser()
+DEFAULT_DEVICE = "iPhone 17"
+
+# AXe (https://github.com/cameroncooke/AXe, GPL-3.0) is a separate program: it is
+# downloaded on first use and run as a command, never linked or redistributed.
+AXE_VERSION = "2.3.0"
+AXE_URL = f"https://github.com/cameroncooke/AXe/releases/download/v{AXE_VERSION}/AXe-macOS-v{AXE_VERSION}-universal.tar.gz"
+AXE_SHA256 = "30ce35792b98bf65374383ff68c764a55241402b4948f8bf660b156ddcb0357a"
+
+
+def run(args, timeout=120, check=True):
+    try:
+        done = subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        raise Problem(f"{args[0]} is not installed; thumbready needs a Mac with Xcode")
+    except subprocess.TimeoutExpired:
+        raise Problem(f"{' '.join(map(str, args[:3]))} did not finish in {timeout} s")
+    if check and done.returncode:
+        raise Problem(f"{' '.join(map(str, args[:3]))} failed: {(done.stderr or done.stdout).strip()[:500]}")
+    return done
+
+
+def simctl(*args, **kw):
+    return run(["xcrun", "simctl", *args], **kw)
+
+
+def axe_path():
+    """AXe from $THUMBREADY_AXE, or our own verified download."""
+    chosen = os.environ.get("THUMBREADY_AXE")
+    if chosen:
+        return Path(chosen)
+    home = CACHE / f"axe-{AXE_VERSION}"
+    if not (home / "axe").exists():
+        print(f"thumbready: downloading AXe {AXE_VERSION} (25 MB, once)", flush=True)
+        with urllib.request.urlopen(AXE_URL, timeout=120) as r:
+            data = r.read()
+        if hashlib.sha256(data).hexdigest() != AXE_SHA256:
+            raise Problem("the AXe download does not match its checksum; nothing was installed")
+        CACHE.mkdir(parents=True, exist_ok=True)
+        part = CACHE / f"axe-{AXE_VERSION}.{os.getpid()}"
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            tar.extractall(part)
+        try:
+            part.rename(home)
+        except OSError:  # another thumbready finished first
+            shutil.rmtree(part)
+    return home / "axe"
+
+
+def newest_runtime():
+    runtimes = json.loads(simctl("list", "runtimes", "-j").stdout)["runtimes"]
+    ios = [r for r in runtimes if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"
+           and ".iOS-" in r["identifier"]]
+    if not ios:
+        raise Problem("no iOS simulator is installed; run `xcodebuild -downloadPlatform iOS`")
+    return max(ios, key=lambda r: [int(n) for n in re.findall(r"\d+", r["version"])])
+
+
+class Simulator:
+    def __init__(self, udid, model, version):
+        self.udid, self.model, self.version = udid, model, version
+        self._axe = axe_path()
+
+    # ---- lifecycle
+
+    @classmethod
+    def boot(cls, model=DEFAULT_DEVICE):
+        """Our simulator of this model, created on first use. Returns (simulator, was already running)."""
+        runtime = newest_runtime()
+        kinds = {d["name"]: d["identifier"] for d in json.loads(simctl("list", "devicetypes", "-j").stdout)["devicetypes"]}
+        if model not in kinds:
+            phones = ", ".join(n for n in kinds if n.startswith("iPhone"))
+            raise Problem(f"Xcode has no {model!r}. It has: {phones}")
+        listed = json.loads(simctl("list", "devices", "-j").stdout)["devices"].get(runtime["identifier"], [])
+        ours = next((d for d in listed if d["name"] == PREFIX + model), None)
+        if ours:
+            udid, state = ours["udid"], ours["state"]
+        else:
+            udid = simctl("create", PREFIX + model, kinds[model], runtime["identifier"]).stdout.strip()
+            state = "Shutdown"
+        sim = cls(udid, model, runtime["version"])
+        if state != "Booted":
+            sim._write_preferences()
+            simctl("boot", udid, check=False)  # "already booting" is fine; bootstatus decides
+            simctl("bootstatus", udid, "-b", timeout=600)
+        # Without this, iOS hides the software keyboard, which is half of what we measure.
+        sim.axe("settings", "set", "--hardware-keyboard", "off")
+        return sim, state == "Booted"
+
+    def _write_preferences(self):
+        """Autocorrect and first-run sheets would change what a check types and taps."""
+        folder = Path(f"~/Library/Developer/CoreSimulator/Devices/{self.udid}/data/Library/Preferences").expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        keyboard = {"KeyboardAutocapitalization": False, "KeyboardAutocorrection": False,
+                    "KeyboardCheckSpelling": False, "SmartQuotesEnabled": False, "SmartDashesEnabled": False,
+                    "KeyboardPeriodShortcut": False, "DidShowContinuousPathIntroduction": True}
+        for name in ("com.apple.keyboard.preferences", "com.apple.Preferences"):
+            path = folder / f"{name}.plist"
+            try:
+                values = plistlib.loads(path.read_bytes())
+            except (OSError, plistlib.InvalidFileException):
+                values = {}
+            path.write_bytes(plistlib.dumps({**values, **keyboard}, fmt=plistlib.FMT_BINARY))
+
+    def shutdown(self):
+        simctl("shutdown", self.udid, check=False)
+
+    def lock(self):
+        """One command at a time per phone. Released when the process ends."""
+        CACHE.mkdir(parents=True, exist_ok=True)
+        self._lock = open(CACHE / f"{self.udid}.lock", "a")
+        try:
+            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"thumbready: waiting for another run on the {self.model}", flush=True)
+            fcntl.flock(self._lock, fcntl.LOCK_EX)
+
+    # ---- screen and fingers (coordinates are screen points)
+
+    def axe(self, *args, check=True, timeout=60):
+        for _ in range(3):  # the first input after a boot can time out once
+            done = run([self._axe, *args, "--udid", self.udid], timeout=timeout, check=False)
+            if done.returncode == 0 or "Timed out creating" not in done.stderr:
+                break
+            time.sleep(2)
+        if check and done.returncode:
+            raise Problem(f"axe {args[0]} failed: {(done.stderr or done.stdout).strip()[:500]}")
+        return done
+
+    def tap(self, x, y):
+        self.axe("tap", "-x", f"{x:.1f}", "-y", f"{y:.1f}")
+
+    def tap_all(self, points):
+        steps = [part for x, y in points for part in ("--step", f"tap -x {x:.1f} -y {y:.1f}")]
+        if steps:
+            self.axe("batch", *steps, timeout=60 + 2 * len(points))
+
+    def drag(self, x1, y1, x2, y2):
+        """A finger that comes to rest before it lifts. Lifted while moving, it would be a flick,
+        and the page would coast on: 300 points of finger moved a page 500."""
+        rest = [(x2 + (i + 1) % 2, y2) for i in range(60)]
+        self.axe("draw", *(f"{x:.0f},{y:.0f}" for x, y in [(x1, y1), (x2, y2), *rest]),
+                 "--duration", "0.9", "--post-delay", "0.2")
+
+    def elements(self):
+        """Every native element on screen, flattened: type, label, id, frame (x, y, width, height)."""
+        found = []
+
+        def walk(node):
+            for n in node if isinstance(node, list) else [node]:
+                f = n.get("frame") or {}
+                found.append({"type": n.get("type"), "label": n.get("AXLabel"), "id": n.get("AXUniqueId") or "",
+                              "frame": tuple(f.get(k) or 0 for k in ("x", "y", "width", "height"))})
+                walk(n.get("children") or [])
+
+        walk(json.loads(self.axe("describe-ui").stdout))
+        return found
+
+    def screenshot(self, path):
+        simctl("io", self.udid, "screenshot", "--type=png", path)
+
+    def open_url(self, url):
+        # A cold Safari can take longer than simctl waits; the caller checks the page itself.
+        simctl("openurl", self.udid, url, check=False, timeout=120)
+
+    def inspector_socket(self):
+        path = simctl("getenv", self.udid, "RWI_LISTEN_SOCKET").stdout.strip()
+        if not path:
+            raise Problem("this simulator has no Web Inspector socket")
+        return path
+
+
+def owned():
+    devices = json.loads(simctl("list", "devices", "-j").stdout)["devices"]
+    return [d for group in devices.values() for d in group if d["name"].startswith(PREFIX)]

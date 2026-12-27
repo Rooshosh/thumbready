@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marlow Bakery, app layout</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; font: 17px/1.5 Georgia, serif }  /* fault: 100vh is taller than what Safari shows */
+  main { flex: 1; overflow: auto; padding: 24px 20px }
+  nav { display: flex; background: #2c211a }
+  nav a { flex: 1; padding: 5px; text-align: center; color: #fff }
+</style>
+<main><h1>Today</h1><p><a href="/rye">Rye, just out of the oven</a></p></main>
+<nav><a href="/">Shop</a><a href="/orders">Orders</a><a href="/me">Me</a></nav>
+</html>

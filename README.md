@@ -1,0 +1,137 @@
+# thumbready
+
+Check a website with real touches in real iOS Safari.
+
+```console
+$ thumbready check http://localhost:3000
+
+3 problems: 5 controls touched, keyboard opened in 2 fields
+
+✗ The page slides sideways
+  Dragging a finger to the left moved the page 58 px. The content is 460 px wide
+  on a 402 px screen; what sticks out: div.prices.
+
+✗ 1 control cannot be tapped: something is on top
+  A touch aimed at button.order “Order for tomorrow” landed on div.badge instead.
+
+✗ Safari zooms in when you tap 2 fields
+  Tapping input[name="name"], input[name="email"] zoomed the page to 1.14×, and
+  it stays zoomed. The text there is 14 px.
+```
+
+Each problem comes with a fix and a screenshot from the moment it happened:
+
+![Part of a report: the order button, with the invisible badge that takes its touches outlined](docs/report.png)
+
+A resized desktop browser cannot show you this. It has no software keyboard, no address bar floating over the
+page, and no zoom when a field's text is under 16 px. thumbready starts an iPhone simulator in the background,
+opens the page in Safari and puts a finger on it.
+
+## Install
+
+You need a Mac with Xcode and an iOS simulator (`xcodebuild -downloadPlatform iOS`), and Python 3.9 or later.
+
+```sh
+uv tool install git+https://github.com/Rooshosh/thumbready    # or: pipx install git+…
+thumbready check https://example.com
+```
+
+The first run downloads [AXe](https://github.com/cameroncooke/AXe) (25 MB, checksum verified), which delivers
+the touches, and creates a simulator of its own, so yours are left alone. No Appium, no WebDriver, no
+administrator password. The simulator has no window and does not take over your screen.
+
+## What it checks
+
+| | How it finds out |
+|---|---|
+| **The page slides sideways** | Drags a finger across it and sees whether it moved |
+| **Something covers a control** | Touches links and buttons, and sees what was hit. A miss is tried again, mid-screen, before it counts |
+| **A control is under Safari's own bar** | Compares the page with Safari's toolbar after scrolling as far as the page goes. Typical of `100vh` layouts |
+| **Tapping a field zooms the page** | Taps it and reads the zoom |
+| **You cannot see what you type** | Opens the keyboard in each field and measures what is left of the screen |
+| **The phone gets a shrunken desktop page** | Reads the width Safari laid the page out at |
+| Controls under 24 px | Measures them. A note, never a failure |
+
+`check` exits with 1 when it finds a problem and 0 when it does not, and writes `index.html` and `report.json`.
+
+**Touching is not clicking.** While it touches the controls, thumbready keeps the page from hearing about it:
+links do not open and nothing is submitted. Fields do get focus, but nothing is typed in them.
+
+## A cookie banner is in the way
+
+Then it is in your visitors' way too, and the report says so. To check the page behind it, close it first:
+
+```sh
+echo 'tap text=accept' > banner.steps
+thumbready check https://example.com --before banner.steps
+```
+
+Use `tap label=Accept` when the banner lives in an iframe.
+
+## Use a page step by step
+
+Put one step per line in a file, here `order.steps`:
+
+```
+open http://localhost:3000
+tap text=order for tomorrow
+tap input[name=email]
+type ase@example.com
+expect document.activeElement.value === 'ase@example.com'
+shot email.png
+```
+
+Then `thumbready run order.steps`. `tap` scrolls with a finger first, and `type` presses the keys of the
+software keyboard. `thumbready run --help` lists the steps.
+
+`thumbready up` keeps the simulator running between commands, and `thumbready down` stops it. Once it is up,
+our small test pages take 10 to 45 seconds to check. The first start of a new simulator can take a minute or two.
+`--device "iPhone Air"` picks another phone.
+
+## For coding agents
+
+[`skills/thumbready/SKILL.md`](skills/thumbready/SKILL.md) teaches an agent when to reach for it and how to
+read the result. For Claude Code, copy the folder into `.claude/skills/`.
+
+## In CI
+
+It runs on GitHub's Mac runners. [This repository's workflow](.github/workflows/test.yml) checks three small
+pages and expects exactly the faults that were put in them.
+
+## Limits
+
+- A simulator has the Safari and keyboard of a real iPhone, but not its speed, memory or network.
+- `check` sees what is on the page when it loads. For menus and later steps in a form, use `run`.
+- At most 120 controls and 12 fields per page. The report says how many of the controls it saw were left out.
+- A page that listens for `pointerdown` on `window`, in the capture phase, hears the touches before thumbready
+  can hold them back. This is rare.
+- A problem in the report means a finger ran into something. A clean report does not mean the design is good.
+
+## Other tools
+
+To automate a whole test suite on iOS, use [Appium](https://appium.io), or
+[agent-browser](https://github.com/vercel-labs/agent-browser), which drives Safari through it. For native apps,
+use AXe itself. Playwright's WebKit is quick and good for logic, but it has no iOS keyboard or toolbar.
+
+## Things we learned about Safari
+
+Useful if you build something similar:
+
+- A booted simulator publishes its Web Inspector socket: `xcrun simctl getenv <udid> RWI_LISTEN_SOCKET`.
+- Do not scroll with JavaScript before a synthetic tap. Safari can send the click to where the element used to be.
+- With the keyboard open in iOS 27, `visualViewport.offsetTop` can be hundreds of pixels off. In our measurements
+  `pageTop - scrollY` matched the screen.
+- A drag that lifts while moving is a flick: 300 points of finger moved a page 506. Ending the stroke with a
+  one-point wiggle, it moved 290.
+
+## Development
+
+```sh
+pip install -e . pytest
+pytest                                              # anywhere
+THUMBREADY_SAFARI=1 pytest tests/test_safari.py     # on a Mac
+```
+
+A bug report is most useful with the `report.json` and a page that shows the problem. Written with
+[Claude Code](https://claude.com/claude-code). MIT licensed; AXe is a separate program under the GPL, and is
+downloaded, not included.

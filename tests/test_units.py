@@ -1,0 +1,137 @@
+"""Everything that can be checked without a Mac."""
+import json
+import plistlib
+import socket
+import struct
+import tempfile
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from thumbready import Problem, report, steps
+from thumbready.check import Finding
+from thumbready.inspector import Gone, connect
+
+
+class FakeSafari:
+    """Speaks the simulator's side of the Web Inspector socket."""
+
+    def __init__(self, path, answer):
+        self.answer, self.target = answer, "page-1"
+        self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(path)
+        self.server.listen(1)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def say(self, selector, **argument):
+        body = plistlib.dumps({"__selector": selector, "__argument": argument}, fmt=plistlib.FMT_BINARY)
+        self.conn.sendall(struct.pack(">I", len(body)) + body)
+
+    def page_says(self, method, **params):
+        self.say("_rpc_applicationSentData:", WIRDestinationKey=self.sender, WIRApplicationIdentifierKey="PID:7",
+                 WIRMessageDataKey=json.dumps({"method": method, "params": params}).encode())
+
+    def serve(self):
+        self.conn, _ = self.server.accept()
+        stream = self.conn.makefile("rb")
+        while True:
+            head = stream.read(4)
+            if len(head) < 4:
+                return
+            frame = plistlib.loads(stream.read(struct.unpack(">I", head)[0]))
+            selector, arg = frame["__selector"], frame["__argument"]
+            if selector == "_rpc_getConnectedApplications:":
+                self.say("_rpc_reportConnectedApplicationList:", WIRApplicationDictionaryKey={
+                    "PID:7": {"WIRApplicationBundleIdentifierKey": "com.apple.mobilesafari"},
+                    "PID:8": {"WIRApplicationBundleIdentifierKey": "com.example.other"}})
+            elif selector == "_rpc_forwardGetListing:":
+                assert arg["WIRApplicationIdentifierKey"] == "PID:7"
+                self.say("_rpc_applicationSentListing:", WIRApplicationIdentifierKey="PID:7", WIRListingKey={
+                    "1": {"WIRTypeKey": "WIRTypeWebPage", "WIRPageIdentifierKey": 1, "WIRURLKey": "https://example.com/"},
+                    "2": {"WIRTypeKey": "WIRTypeJavaScript", "WIRPageIdentifierKey": 2}})
+            elif selector == "_rpc_forwardSocketSetup:":
+                self.sender = arg["WIRSenderKey"]
+                self.page_says("Target.targetCreated", targetInfo={"targetId": self.target, "type": "page"})
+            elif selector == "_rpc_forwardSocketData:":
+                params = json.loads(arg["WIRSocketDataKey"])["params"]
+                self.answer(self, params["targetId"], json.loads(params["message"]))
+
+    def reply(self, number, **result):
+        self.page_says("Target.dispatchMessageFromTarget", targetId=self.target,
+                       message=json.dumps({"id": number, "result": result}))
+
+
+@pytest.fixture
+def safari():
+    with tempfile.TemporaryDirectory() as folder:
+        def start(answer):
+            path = f"{folder}/s"
+            fake = FakeSafari(path, answer)
+            inspector = connect(path)
+            pages = inspector.pages()
+            assert [(p["page"], p["url"]) for p in pages] == [(1, "https://example.com/")]
+            inspector.attach(pages[0])
+            return fake, inspector
+        yield start
+
+
+def test_evaluate_returns_the_value(safari):
+    _, inspector = safari(lambda s, target, m: s.reply(m["id"], result={"type": "number", "value": 42}))
+    assert inspector.evaluate("6 * 7") == 42
+
+
+def test_evaluate_awaits_a_promise(safari):
+    def answer(s, target, m):
+        if m["method"] == "Runtime.evaluate":
+            s.reply(m["id"], result={"type": "object", "className": "Promise", "objectId": "p"})
+        else:
+            assert (m["method"], m["params"]["promiseObjectId"]) == ("Runtime.awaitPromise", "p")
+            s.reply(m["id"], result={"type": "string", "value": "later"})
+    assert safari(answer)[1].evaluate("later()") == "later"
+
+
+def test_a_script_error_is_reported_as_one(safari):
+    _, inspector = safari(lambda s, target, m: s.reply(
+        m["id"], wasThrown=True, result={"type": "object", "objectId": "e", "description": "TypeError: no"}))
+    with pytest.raises(Problem, match="TypeError: no"):
+        inspector.evaluate("no()")
+
+
+def test_commands_follow_the_page_to_its_new_process(safari):
+    seen = []
+
+    def answer(s, target, m):
+        seen.append(target)
+        if target == "page-1":  # navigate instead of answering
+            s.target = "page-2"
+            s.page_says("Target.didCommitProvisionalTarget", oldTargetId="page-1", newTargetId="page-2")
+        else:
+            s.reply(m["id"], result={"type": "boolean", "value": True})
+    _, inspector = safari(answer)
+    with pytest.raises(Gone, match="navigated"):
+        inspector.evaluate("1")
+    assert inspector.evaluate("1") is True
+    assert seen == ["page-1", "page-2"]
+
+
+def test_report_escapes_what_came_from_the_page(tmp_path):
+    finding = Finding("covered", "<img src=x onerror=alert(1)>", "a & b", "fix", shot='x".png', boxes=[[0, 0, 201, 437, "cover"]])
+    sim = SimpleNamespace(model="iPhone 17", version="27.0")
+    page = report.write(tmp_path, "https://example.com/?a=<b>", sim, (402, 874), [finding], {"touched": 1, "fields": 0, "found": 3})
+    text = page.read_text()
+    assert "<img src=x" not in text and "?a=<b>" not in text and "a &amp; b" in text and 'x&quot;.png' in text
+    assert "left:0.00%;top:0.00%;width:50.00%;height:50.00%" in text
+    assert "2 controls were not checked" in text
+    assert json.loads((tmp_path / "report.json").read_text())["findings"][0]["kind"] == "covered"
+
+
+def test_notes_alone_are_thumb_ready():
+    assert report.verdict([Finding("small", "", "", "", level="note")]) == "Thumb-ready"
+    assert report.verdict([Finding("zoom", "", "", "")]) == "1 problem"
+
+
+def test_steps_name_the_line_that_failed():
+    with pytest.raises(Problem, match="line 3: there is no step called 'click'"):
+        steps.Steps(None, Path(".")).run("# a comment\n\nclick button")

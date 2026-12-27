@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marlow Bakery</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; font: 17px/1.5 Georgia, serif; color: #2c211a; background: #fbf6ee }
+  header, section { padding: 24px 20px }
+  h1 { margin: 0; font-size: 38px; line-height: 1.1 }
+  a, button { color: #8a3d12 }
+  .prices { max-width: 100%; background: #f0e2cd; padding: 16px 20px }
+  .loaf { height: 420px; margin: 20px; border-radius: 12px; background: #d9b382 }
+  .order { font: inherit; padding: 14px 22px; border: 0; border-radius: 8px; background: #8a3d12; color: #fff }
+  .badge { position: absolute; margin-top: -58px; width: 190px; height: 66px; pointer-events: none }
+  input { display: block; width: 100%; font-size: 16px; padding: 12px; margin: 6px 0 16px }
+</style>
+<header><h1>Marlow Bakery</h1><p>Bread from six in the morning. <a href="#visit">Where we are</a></p></header>
+<div class="prices">Sourdough 62 · Rye 58 · Cardamom bun 34 · Focaccia 70</div>
+<div class="loaf"></div>
+<section>
+  <button class="order" onclick="document.title = 'ordered'">Order for tomorrow</button>
+  <div class="badge"></div>
+</section>
+<section>
+  <form action="/ordered">
+    <label>Name <input name="name" autocomplete="off"></label>
+    <label>Email <input name="email" type="email" autocomplete="off"></label>
+    <button class="order">Send</button>
+  </form>
+</section>
+<section id="visit"><p>Harbour Street 4, by the ferry.</p></section>
+</html>

@@ -1,0 +1,168 @@
+// Runs inside the page, once per document. Measures; changes nothing a visitor would see.
+(() => {
+  if (window.__thumbready) return 'here';
+  const CONTROLS = 'a[href],button,input:not([type=hidden]),select,textarea,summary,label,' +
+    '[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[onclick]';
+  const TYPED = 'input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=url],' +
+    'input[type=search],input[type=password],input[type=number],textarea';
+  const ids = new WeakMap(), elements = [];
+  const idOf = el => { if (!ids.has(el)) { ids.set(el, elements.length); elements.push(el); } return ids.get(el); };
+
+  const visible = el => el.checkVisibility
+    ? el.checkVisibility({opacityProperty: true, visibilityProperty: true})
+    : !!el.getClientRects().length;
+
+  // A link that wraps over two lines has a bounding box whose centre is in neither line.
+  const box = el => {
+    let best = null;
+    for (const r of el.getClientRects()) if (!best || r.width * r.height > best.width * best.height) best = r;
+    return best && best.width > 1 && best.height > 1 ? best : null;
+  };
+
+  const parent = el => el.parentElement || (el.getRootNode().host ?? null);
+  const pinned = el => {
+    for (let e = el; e; e = parent(e)) if (/fixed|sticky/.test(getComputedStyle(e).position)) return true;
+    return false;
+  };
+  // Scrolled out of a carousel or a collapsed panel: not something a finger can aim at right now.
+  const clipped = (el, x, y) => {
+    for (let e = el; e && e !== document.body; e = parent(e)) {
+      const s = getComputedStyle(e);
+      if (e !== el && /hidden|clip|auto|scroll/.test(s.overflowX + s.overflowY)) {
+        const r = e.getBoundingClientRect();
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return true;
+      }
+      if (s.position === 'fixed') return false;
+    }
+    return false;
+  };
+
+  const selector = el => {
+    let s = el.tagName.toLowerCase();
+    if (el.id) return s + '#' + el.id;
+    const classes = [...el.classList].slice(0, 2).join('.');
+    if (classes) s += '.' + classes;
+    const name = el.getAttribute('name');
+    return name ? s + `[name="${name}"]` : s;
+  };
+  const text = el => (el.getAttribute('aria-label') || el.innerText || el.placeholder || el.value || el.title || '')
+    .trim().replace(/\s+/g, ' ').slice(0, 60);
+  const inSentence = el => el.tagName === 'A' && getComputedStyle(el).display === 'inline' &&
+    [...(parent(el)?.childNodes ?? [])].some(n => n.nodeType === 3 && n.textContent.trim());
+
+  const describe = el => {
+    const r = box(el);
+    return {
+      id: idOf(el), selector: selector(el), text: text(el), pinned: pinned(el), inSentence: inSentence(el),
+      font: parseFloat(getComputedStyle(el).fontSize),
+      ...(r && {x: r.left + r.width / 2, y: r.top + r.height / 2,
+                box: [r.left, r.top, r.width, r.height]}),
+    };
+  };
+  const usable = el => {
+    if (!visible(el) || !box(el) || el.disabled || el.closest('[inert]')) return false;
+    if (getComputedStyle(el).pointerEvents === 'none') return false;
+    if (parent(el)?.closest('a[href],button')) return false;  // the outer control is the one people aim at
+    // A label only counts when it stands in for a hidden checkbox, radio or file input.
+    if (el.tagName === 'LABEL') return !!el.control && /checkbox|radio|file/.test(el.control.type) && !(visible(el.control) && box(el.control));
+    return true;
+  };
+
+  // While armed, every touch is noted and then swallowed before the page sees it:
+  // links do not open, forms do not submit, menus stay shut.
+  // How far the visible area sits from the origin of client coordinates. Not offsetTop: with the
+  // keyboard open, iOS 27 reports offsetTop 284 while pageTop - scrollY, and the screen, say 0.
+  const offset = () => ({scale: visualViewport.scale, left: visualViewport.pageLeft - scrollX, top: visualViewport.pageTop - scrollY});
+
+  let armed = false, touches = [];
+  const swallow = e => {
+    if (!armed) return;
+    if (e.type === 'touchstart') {
+      const t = e.changedTouches[0];
+      touches.push({x: t.clientX, y: t.clientY, path: e.composedPath()});
+    }
+    if (e.cancelable) e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'mouseup', 'click', 'contextmenu'])
+    addEventListener(type, swallow, {capture: true, passive: false});
+
+  const reaches = (el, path) => path.includes(el) || (path[0].contains?.(el) ?? false) ||
+    (el.labels && [...el.labels].some(l => path.includes(l))) || (el.tagName === 'LABEL' && path.includes(el.control));
+
+  window.__thumbready = {
+    arm(on) { armed = on; touches = []; return 1; },
+    view() {
+      const d = document.documentElement;
+      return {...offset(), layoutWidth: d.clientWidth, contentWidth: d.scrollWidth, contentHeight: d.scrollHeight,
+              scrollX: Math.round(scrollX), scrollY: Math.round(scrollY), innerHeight, screenWidth: screen.width};
+    },
+    controls() {
+      return [...document.querySelectorAll(CONTROLS)].filter(usable).map(describe)
+        .filter(c => !clipped(elements[c.id], c.x, c.y));
+    },
+    fields() { return [...document.querySelectorAll(TYPED)].filter(el => usable(el) && !el.readOnly).map(describe); },
+    find(query) {
+      let found;
+      if (query.startsWith('text=')) {
+        const want = query.slice(5).toLowerCase();
+        found = [...document.querySelectorAll(CONTROLS)].filter(el => usable(el) && text(el).toLowerCase().includes(want))
+          .sort((a, b) => text(a).length - text(b).length);
+      } else found = [...document.querySelectorAll(query)].filter(el => visible(el) && box(el));
+      return found.length ? describe(found[0]) : null;
+    },
+    async where(id) {  // waits until the element has stopped moving
+      const el = elements[id];
+      let r = el?.isConnected && box(el);
+      for (let i = 0; r && i < 20; i++) {
+        await new Promise(done => setTimeout(done, 80));
+        const n = box(el);
+        if (!n || (Math.abs(n.top - r.top) < 0.5 && Math.abs(n.left - r.left) < 0.5)) { r = n; break; }
+        r = n;
+      }
+      return r ? describe(el) : null;
+    },
+    // Touching an embedded frame would really press what is inside it, so those are never touched.
+    frameAt(id) {
+      const c = describe(elements[id]), top = c.box && document.elementFromPoint(c.x, c.y);
+      return top && top.tagName === 'IFRAME' ? describe(top) : null;
+    },
+    touched(points) {  // [[id, x, y]] in page coordinates -> what each of those touches hit
+      return points.map(([id, x, y]) => {
+        const el = elements[id], t = touches.find(t => Math.abs(t.x - x) < 3 && Math.abs(t.y - y) < 3);
+        if (!t) return {id, result: 'lost'};
+        if (reaches(el, t.path)) return {id, result: 'hit'};
+        const r = el.isConnected && box(el);
+        if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) return {id, result: 'moved'};
+        return {id, result: 'covered', by: describe(t.path.find(e => e.nodeType === 1) ?? document.body)};
+      });
+    },
+    async focused(id) {  // measured once the keyboard and Safari's own scrolling have come to rest
+      const el = elements[id], v = visualViewport;
+      let r = null, last = '';
+      for (let i = 0, same = 0; i < 40 && same < 4; i++) {
+        await new Promise(done => setTimeout(done, 100));
+        r = el.isConnected && box(el);
+        const now = r ? [r.top, r.left, v.pageTop - scrollY, v.pageLeft - scrollX, v.scale, v.height].map(Math.round).join() : 'gone';
+        same = now === last ? same + 1 : 0;
+        last = now;
+      }
+      if (!r) return null;
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const on = document.activeElement === el;
+      return {on, ...describe(el), ...offset(),
+              by: on && top && top !== el && !el.contains(top) && !top.contains(el) ? describe(top) : null};
+    },
+    wide() {  // the innermost elements that stick out past the right or left edge
+      const w = Math.min(document.documentElement.clientWidth, screen.width);
+      const out = [...document.body.querySelectorAll('*')].filter(el => {
+        const r = el.getBoundingClientRect();
+        const slid = pinned(el) ? 0 : scrollX;
+        if (!r.width || !r.height || (r.right + slid <= w + 1 && r.left + slid >= -1) || !visible(el)) return false;
+        return !clipped(el, Math.max(w + 1, r.right - 1), r.top + r.height / 2);
+      });
+      return out.filter(el => !out.some(o => o !== el && el.contains(o))).slice(0, 8).map(describe);
+    },
+  };
+  return 'new';
+})()

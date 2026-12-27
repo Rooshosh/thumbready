@@ -1,0 +1,271 @@
+"""Safari on the simulated phone, used the way a person does: look, scroll, tap, type."""
+import json
+import time
+from importlib import resources
+
+from . import Problem
+from .inspector import Gone, connect
+
+PAGE_JS = resources.files(__package__).joinpath("page.js").read_text()
+
+# A transparent sheet over the whole page takes one touch and tells where it landed,
+# which gives the page's position on screen without the page noticing.
+SHEET = """(() => { const d = document.createElement('div'); d.id = '__thumbready_sheet';
+  d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;touch-action:none';
+  window.__thumbready_spot = null;
+  const stop = e => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); };
+  d.addEventListener('touchstart', e => { const t = e.changedTouches[0]; window.__thumbready_spot = [t.clientX, t.clientY]; stop(e); }, {passive: false});
+  for (const type of ['touchend', 'mousedown', 'mouseup', 'click']) d.addEventListener(type, stop, {passive: false});
+  document.documentElement.appendChild(d); return 1; })()"""
+SHEET_OFF = "document.getElementById('__thumbready_sheet')?.remove(), window.__thumbready_spot"
+
+SAFARI_BARS = ("BackButton", "ForwardButton", "CapsuleNavigationBar", "TabOverviewButton", "MoreMenuButton",
+               "TabBarItemTitle", "ShareButton", "StopButton", "ReloadButton", "NewTabButton", "BookmarksButton")
+
+
+class Phone:
+    def __init__(self, sim):
+        self.sim = sim
+        self.inspector = connect(sim.inspector_socket())
+        self._page = None
+        self.documents = 0  # how many times a fresh document has been met; element ids do not outlive one
+        self._origin = {}
+        self.size = self._screen_size()
+
+    def close(self):
+        self.inspector.close()
+
+    def _screen_size(self):
+        x, y, w, h = self.sim.elements()[0]["frame"]
+        return w, h
+
+    # ---- JavaScript
+
+    def _attach(self):
+        """The tab we were on, or else the one Safari is showing. False when no web page is open."""
+        pages = self.inspector.pages()
+        pages.sort(key=lambda p: p["page"] != self._page)
+        for p in pages:
+            try:
+                self.inspector.attach(p)
+                if p["page"] == self._page or self.inspector.evaluate("!document.hidden", 5):
+                    self._page = p["page"]
+                    return True
+            except Gone:
+                continue
+        return False
+
+    def js(self, expression):
+        for attempt in range(3):
+            try:
+                if not self.inspector.attached and not self._attach():
+                    raise Problem("Safari has no web page open")
+                return self.inspector.evaluate(expression)
+            except Gone:
+                if attempt == 2:
+                    raise
+                self.inspector.detach()
+                time.sleep(0.5)
+
+    def call(self, name, *args):
+        """A function from page.js, which is loaded into the document if it is not there yet."""
+        if self.js(PAGE_JS) == 'new':
+            self.documents += 1
+        return self.js(f"__thumbready.{name}({', '.join(json.dumps(a) for a in args)})")
+
+    # ---- navigation
+
+    def open(self, url):
+        """Go there in the tab on screen, as if the address had been typed, and wait for a fresh document."""
+        if self.inspector.attached or self._attach():
+            self.js("window.__thumbready_old = 1")
+            self.js(f"""setTimeout(() => {{ const u = {json.dumps(url)}, page = h => h.split('#')[0];
+              u.includes('#') && page(location.href) === page(u) ? location.reload() : location.assign(u) }}, 50), 1""")
+        else:
+            self.sim.open_url(url)
+        started, asked_again = time.time(), False
+        while time.time() < started + 60:
+            time.sleep(0.4)
+            try:
+                if (self.inspector.attached or self._attach()) and self.inspector.evaluate(
+                        "document.readyState === 'complete' && !window.__thumbready_old && location.href !== 'about:blank'", 5):
+                    return self.settle()
+            except Gone:
+                self.inspector.detach()
+            if self._page is None and not asked_again and time.time() > started + 20:
+                asked_again = True  # Safari's very first launch can swallow the address
+                self.sim.open_url(url)
+        raise Problem(f"{url} did not finish loading in Safari within 60 s")
+
+    def settle(self, limit=6):
+        """Until the page's height has held still for half a second."""
+        last, same, end = None, 0, time.time() + limit
+        while same < 2 and time.time() < end:
+            time.sleep(0.25)
+            now = self.js("document.documentElement.scrollHeight")
+            same, last = (same + 1 if now == last else 0), now
+
+    # ---- geometry
+
+    def origin(self):
+        """Where the page's (0, 0) is on screen, measured. In landscape Safari's top bar comes and goes with scrolling."""
+        key = self.size if self.size[1] > self.size[0] else (self.size, self.js("scrollY"))
+        if key not in self._origin:
+            x, y = self.size[0] / 2, self.size[1] / 2
+            for attempt in range(5):
+                time.sleep(attempt / 2)
+                self.js(SHEET)
+                try:
+                    self.sim.tap(x, y)
+                    time.sleep(0.3)
+                finally:
+                    spot = self.js(SHEET_OFF)
+                if spot:
+                    break
+            else:
+                raise Problem("a touch in the middle of the screen never reached the page; is something in front of it?")
+            v = self.call("view")
+            self._origin[key] = (x - (spot[0] - v["left"]) * v["scale"], y - (spot[1] - v["top"]) * v["scale"])
+        return self._origin[key]
+
+    def on_screen(self, x, y, view=None):
+        """A point in page (viewport) coordinates, as a point on the screen."""
+        v = view or self.call("view")
+        ox, oy = self.origin()
+        return ox + (x - v["left"]) * v["scale"], oy + (y - v["top"]) * v["scale"]
+
+    def zone(self):
+        """The part of the screen (top, bottom) where a touch goes to the page, not to Safari's own bars."""
+        top, bottom = self.origin()[1], self.size[1] - 20  # the home indicator owns the last strip
+        for e in self.sim.elements():
+            if e["id"].startswith(SAFARI_BARS) and e["frame"][3]:
+                y, h = e["frame"][1], e["frame"][3]
+                if y > self.size[1] / 2:
+                    bottom = min(bottom, y)
+                else:
+                    top = max(top, y + h)
+        return top, bottom
+
+    # ---- fingers
+
+    def scroll(self, points):
+        """Drag the page up by `points` (negative: down). Returns how far it moved.
+
+        Never scrolls with JavaScript: Safari turns a touch into a click using its
+        own record of the scroll position, and a scripted scroll leaves that stale.
+        """
+        before = self.call("view")["scrollY"]
+        w, h = self.size
+        moved = 0
+        while abs(points - moved) > 12:  # iOS ignores the first ten points or so of a drag
+            step = max(-h * 0.5, min(h * 0.5, points - moved))
+            for x in (w * 0.5, w * 0.12):  # a map may own the middle; nearer the edge is Safari's Back gesture
+                self.sim.drag(x, h * 0.5 + step / 2, x, h * 0.5 - step / 2)
+                now = self.call("view")["scrollY"] - before
+                gained = (now - moved) * (1 if step > 0 else -1)
+                if gained > 3:
+                    break
+            moved = now
+            if gained <= 3:  # the end of the page; Safari's spring back is not progress
+                break
+        return moved
+
+    def bring(self, element):
+        """Scroll until the element is comfortably on screen. Returns its description, or None if it is gone."""
+        for _ in range(4):
+            e = self.call("where", element["id"])
+            if not e:
+                return None
+            y = self.on_screen(e["x"], e["y"])[1]
+            top, bottom = self.zone()
+            if e["pinned"] or top + 60 <= y <= bottom - 60:
+                return e
+            if abs(self.scroll(y - (top + bottom) / 2)) <= 3:
+                return self.call("where", element["id"])
+        return e
+
+    def find(self, query, wait=6):
+        end = time.time() + wait
+        while True:
+            e = self.call("find", query)
+            if e:
+                return e
+            if time.time() > end:
+                raise Problem(f"nothing visible matches {query}")
+            time.sleep(0.4)
+
+    def tap(self, query):
+        e = self.bring(self.find(query))
+        if not e:
+            raise Problem(f"{query} disappeared before it could be tapped")
+        x, y = self.on_screen(e["x"], e["y"])
+        top, bottom = self.zone()
+        if not (top <= y <= bottom and 0 <= x <= self.size[0]):
+            raise Problem(f"{query} is off screen or under Safari's own bar; a finger cannot reach it")
+        self.sim.tap(x, y)
+        time.sleep(0.4)
+        return e
+
+    def keys(self):
+        """The software keyboard's keys: label -> centre. Empty when it is not showing."""
+        keys = {}
+        for e in self.sim.elements():
+            x, y, w, h = e["frame"]
+            if e["type"] == "Button" and e["label"] and w and h and self.size[1] * 0.3 < y < self.size[1]:
+                if not e["id"].startswith(SAFARI_BARS):
+                    keys.setdefault(e["label"], (x + w / 2, y + h / 2, y))
+        return keys if "space" in keys or "1" in keys else {}
+
+    def type(self, text):
+        """Tap the text out on the software keyboard."""
+        keys = self.keys()
+        if not keys:
+            raise Problem("the keyboard is not showing; tap a field first")
+        waiting = []
+
+        def flush():
+            self.sim.tap_all(waiting)
+            waiting.clear()
+
+        def switch(*names):
+            nonlocal keys
+            flush()
+            k = next((keys[n] for n in names if n in keys), None)
+            if k:
+                self.sim.tap(*k[:2])
+                keys = self.keys()
+            return bool(k)
+
+        for ch in text:
+            name = {" ": "space", "\n": "return"}.get(ch, ch)
+            if ch.isalpha():
+                if not ({"a", "A"} & set(keys)):
+                    switch("letters", "ABC")
+                k = keys.get(ch.lower()) or keys.get(ch.upper())
+                if k and ch.isupper() and "shift" in keys:
+                    waiting.append(keys["shift"][:2])
+            else:
+                k = keys.get(name)
+                for layer in (("numbers",), ("symbols",)):
+                    if not k and switch(*layer):
+                        k = keys.get(name)
+            if k:
+                waiting.append(k[:2])
+            else:
+                flush()  # no such key on a US keyboard, e.g. ø
+                self.js(f"document.execCommand('insertText', false, {json.dumps(ch)})")
+        flush()
+        time.sleep(0.3)
+        return self.js("document.activeElement?.value ?? null")
+
+    def rotate(self, landscape):
+        if landscape != (self.size[0] > self.size[1]):
+            self.sim.axe("rotate", "left" if landscape else "right")
+            time.sleep(1)
+            self.size = self._screen_size()
+
+    def history(self, forward=False):
+        button = "ForwardButton" if forward else "BackButton"
+        if self.sim.axe("tap", "--id", button, "--wait-timeout", "1", check=False).returncode:
+            self.sim.axe("gesture", "swipe-from-right-edge" if forward else "swipe-from-left-edge")
+        time.sleep(1.5)

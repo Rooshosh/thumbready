@@ -1,0 +1,273 @@
+"""The checks. Each finding is something a finger or the keyboard ran into, not a guess from the CSS."""
+import time
+from dataclasses import dataclass, field
+
+from . import Problem
+
+MAX_CONTROLS = 120
+MAX_FIELDS = 12
+MAX_SCREENS = 25
+
+
+@dataclass
+class Finding:
+    kind: str
+    title: str
+    detail: str
+    fix: str
+    level: str = "problem"  # or "note", which never fails a check
+    elements: list = field(default_factory=list)
+    shot: str = None
+    boxes: list = field(default_factory=list)  # screen points: [x, y, width, height, role]
+
+
+def name(e):
+    return f"{e['selector']}" + (f" “{e['text']}”" if e.get("text") else "")
+
+
+def names(elements, limit=3):
+    listed = ", ".join(name(e) for e in elements[:limit])
+    return listed + (f" and {len(elements) - limit} more" if len(elements) > limit else "")
+
+
+def count(n, one, many=None):
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+class Moved(Exception):
+    """The page was replaced by a new document in the middle of a check."""
+
+
+class Check:
+    def __init__(self, phone, url, out, prepare=None, log=print):
+        self.phone, self.url, self.out, self.prepare, self.log = phone, url, out, prepare, log
+        self.findings, self.counts, self._shots = [], {"touched": 0, "fields": 0}, 0
+
+    def run(self):
+        self.load()
+        self.shot("page")
+        self.log("scrolling sideways")
+        if not self.sideways():
+            self.log("touching every control")
+            for attempt in range(2):
+                try:
+                    self.controls()
+                    break
+                except Moved:
+                    if attempt:
+                        raise Problem("the page keeps loading itself again, so its controls cannot be checked")
+                    self.log("the page loaded itself again; starting over")
+                    self.load()
+        self.log("opening the keyboard in every field")
+        self.fields()
+        self.findings.sort(key=lambda f: f.level != "problem")
+        return self.findings
+
+    def load(self):
+        self.phone.open(self.url)
+        if self.prepare:
+            self.prepare()
+
+    def shot(self, label=None):
+        self._shots += 1
+        file = f"{label or f'{self._shots:02d}'}.png"
+        self.phone.sim.screenshot(self.out / file)
+        return file
+
+    def outline(self, e, role="problem", view=None):
+        v = view or self.phone.call("view")
+        left, top, w, h = e["box"]
+        x, y = self.phone.on_screen(left, top, v)
+        return [round(x), round(y), round(w * v["scale"]), round(h * v["scale"]), role]
+
+    # ---- does the page slide sideways?
+
+    def sideways(self):
+        """Returns True when the page is a shrunken desktop layout, where touch checks mean nothing."""
+        p = self.phone
+        v = p.call("view")
+        if v["layoutWidth"] > v["screenWidth"] * 1.2 and v["scale"] < 0.9:
+            self.findings.append(Finding(
+                "desktop-layout", "The phone gets a shrunken desktop page",
+                f"Safari laid the page out {v['layoutWidth']} px wide and shrank it to fit a {v['screenWidth']} px screen.",
+                'Add <meta name="viewport" content="width=device-width, initial-scale=1"> to the page.',
+                shot=self.shot()))
+            return True
+        if v["contentWidth"] <= v["layoutWidth"] + 1:
+            return False
+        w, h = p.size
+        moved = 0
+        for at in (0.5, 0.3, 0.7):
+            p.sim.drag(w * 0.85, h * at, w * 0.15, h * at)
+            now = p.call("view")
+            moved = now["scrollX"] + now["left"]
+            if moved > 1:
+                break
+        wide = p.call("wide")
+        if moved > 1:
+            self.findings.append(Finding(
+                "sideways", "The page slides sideways",
+                f"Dragging a finger to the left moved the page {round(moved)} px. The content is {v['contentWidth']} px wide on a "
+                f"{v['layoutWidth']} px screen" + (f"; what sticks out: {names(wide)}." if wide else "."),
+                "Make the listed element fit the screen: max-width: 100%, or let its row wrap.",
+                elements=wide, boxes=[self.outline(e) for e in wide[:3]], shot=self.shot()))
+            p.sim.drag(w * 0.15, h * at, w * 0.85, h * at)
+        return False
+
+    # ---- does every control get the touch aimed at it?
+
+    def controls(self):
+        p = self.phone
+        suspects, latest, tested, ended = {}, {}, set(), False
+        p.call("view")
+        document = p.documents
+        for _ in range(MAX_SCREENS):
+            view, (top, bottom) = p.call("view"), p.zone()
+            aim = []
+            for c in p.call("controls"):
+                latest[c["id"]] = c
+                x, y = p.on_screen(c["x"], c["y"], view)
+                if c["id"] not in tested and 2 < x < p.size[0] - 2 and top + 2 < y < bottom - 2 and len(tested) < MAX_CONTROLS:
+                    if p.call("frameAt", c["id"]):
+                        suspects[c["id"]] = c
+                    else:
+                        aim.append((c, x, y))
+                    tested.add(c["id"])
+            for c, result in zip([a[0] for a in aim], self.touch(aim)):
+                if result["result"] != "hit":
+                    suspects[c["id"]] = c
+            ended = view["scrollY"] + view["innerHeight"] >= view["contentHeight"] - 2 or not p.scroll((bottom - top) * 0.7)
+            if p.documents != document:
+                raise Moved
+            if ended:
+                break
+        self.counts["touched"] = len(tested)
+        self.counts["found"] = len(latest)
+
+        # Once is not proof: a carousel moves, a header hides. Aim again, on its own, mid-screen.
+        covered = {}
+        for c in suspects.values():
+            e = p.bring(c)
+            if not e:
+                continue
+            x, y = p.on_screen(e["x"], e["y"])
+            top, bottom = p.zone()
+            if not (top < y < bottom and 0 < x < p.size[0]):
+                continue
+            by = p.call("frameAt", e["id"])
+            if not by:
+                result = self.touch([(e, x, y)])[0]
+                if result["result"] != "covered":
+                    continue
+                by = result["by"]
+            if by["id"] not in covered:
+                boxes = [self.outline(e)] + ([self.outline(by, "cover")] if by.get("box") else [])
+                covered[by["id"]] = (by, [], self.shot(), boxes)
+            covered[by["id"]][1].append(e)
+        for by, under, shot, boxes in covered.values():
+            self.findings.append(Finding(
+                "covered", f"{count(len(under), 'control')} cannot be tapped: something is on top",
+                f"A touch aimed at {names(under)} landed on {name(by)} instead.",
+                f"Move {by['selector']} away, or give it pointer-events: none if it is only decoration. If it is a banner "
+                "people close first, close it with --before and check again.",
+                elements=under + [by], shot=shot, boxes=boxes))
+
+        if ended:
+            self.under_safari(tested)
+        small = [c for c in latest.values() if c["id"] in tested and not c["inSentence"] and min(c["box"][2:]) < 24]
+        if small:
+            self.findings.append(Finding(
+                "small", f"{count(len(small), 'control is', 'controls are')} smaller than a fingertip",
+                f"Under 24 px on one side: {names(small)}.",
+                "WCAG 2.2 asks for 24 by 24 px, or space around it; Apple recommends 44 by 44. Padding counts.",
+                level="note", elements=small))
+
+    def touch(self, aim):
+        """Touch each point with the page's own handlers held back, and say what each touch hit."""
+        if not aim:
+            return []
+        p = self.phone
+        p.call("arm", True)
+        try:
+            p.sim.tap_all([(x, y) for _, x, y in aim])
+            time.sleep(0.2)
+            return p.call("touched", [[c["id"], c["x"], c["y"]] for c, _, _ in aim])
+        finally:
+            p.call("arm", False)
+
+    def under_safari(self, tested):
+        """The page scrolls no further. What is still behind Safari's bar never comes out."""
+        p = self.phone
+        view, (top, bottom) = p.call("view"), p.zone()
+        stuck = []
+        for c in p.call("controls"):
+            x, y = p.on_screen(c["x"], c["y"], view)
+            if c["id"] not in tested and bottom - 2 <= y <= p.size[1] and 0 < x < p.size[0]:
+                stuck.append(c)
+        # Much more page below means scrolling is locked, by a consent dialog for instance, and that is no fault.
+        if stuck and view["contentHeight"] - view["scrollY"] - view["innerHeight"] < 120:
+            self.findings.append(Finding(
+                "under-safari", f"{count(len(stuck), 'control sits', 'controls sit')} under Safari's own bar",
+                f"{names(stuck)} stayed behind the address bar all the way to the end of the page, so a touch there goes to Safari.",
+                "Add padding-bottom: env(safe-area-inset-bottom) plus room for the bar, and size full-height layouts with 100dvh, not 100vh.",
+                elements=stuck, shot=self.shot(), boxes=[self.outline(c) for c in stuck[:4]]))
+
+    # ---- can you see what you type?
+
+    def fields(self):
+        p = self.phone
+        self.load()
+        todo = p.call("fields")
+        zoomed, hidden, over = [], [], []
+        for n in range(min(len(todo), MAX_FIELDS)):
+            fields = p.call("fields")  # ids belong to a document, and a zoom makes us load a new one
+            if n >= len(fields):
+                break
+            e = p.bring(fields[n])
+            if not e:
+                continue
+            x, y = p.on_screen(e["x"], e["y"])
+            top, bottom = p.zone()
+            if not (top < y < bottom and 0 < x < p.size[0]) or p.call("frameAt", e["id"]):
+                continue
+            p.sim.tap(x, y)
+            time.sleep(0.5)
+            now, keys = p.call("focused", e["id"]), p.keys()
+            if not now or not now["on"] or not keys:
+                continue
+            self.counts["fields"] += 1
+            edge = min(k[2] for k in keys.values())
+            middle = p.on_screen(now["x"], now["y"], now)[1]
+            if now["scale"] > 1.02:
+                zoomed.append((now, None if zoomed else self.evidence(now)))
+            if not (top - 1 <= middle <= edge):
+                hidden.append((now, self.evidence(now)))
+            elif now["by"]:
+                over.append((now, self.evidence(now, now["by"])))
+            if now["scale"] > 1.02:
+                self.load()  # Safari does not zoom back out
+            else:
+                p.js("document.activeElement?.blur(), 1")
+                time.sleep(0.6)
+        if zoomed:
+            sizes = sorted({f"{e['font']:g} px" for e, _ in zoomed})
+            shot, boxes = zoomed[0][1]
+            self.findings.append(Finding(
+                "zoom", f"Safari zooms in when you tap {count(len(zoomed), 'field')}",
+                f"Tapping {names([e for e, _ in zoomed])} zoomed the page to {zoomed[0][0]['scale']:.2f}×, and it stays zoomed. "
+                f"The text there is {', '.join(sizes)}.",
+                "Give inputs a font-size of at least 16px.",
+                elements=[e for e, _ in zoomed], shot=shot, boxes=boxes))
+        for e, (shot, boxes) in hidden:
+            self.findings.append(Finding(
+                "keyboard", "You cannot see what you type", f"With the keyboard open, {name(e)} is outside the part of the page you can see.",
+                "Avoid position: fixed around the field, or place it from visualViewport while the keyboard is open.",
+                elements=[e], shot=shot, boxes=boxes))
+        for e, (shot, boxes) in over:
+            self.findings.append(Finding(
+                "typing-covered", "Something covers the field while you type",
+                f"With the keyboard open, {name(e['by'])} is on top of {name(e)}.",
+                f"Hide {e['by']['selector']} while a field has focus.", elements=[e, e["by"]], shot=shot, boxes=boxes))
+
+    def evidence(self, e, by=None):
+        return self.shot(), [self.outline(e, view=e)] + ([self.outline(by, "cover", e)] if by else [])
