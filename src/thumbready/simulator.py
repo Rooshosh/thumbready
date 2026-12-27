@@ -26,13 +26,17 @@ AXE_URL = f"https://github.com/cameroncooke/AXe/releases/download/v{AXE_VERSION}
 AXE_SHA256 = "30ce35792b98bf65374383ff68c764a55241402b4948f8bf660b156ddcb0357a"
 
 
+class TimedOut(Problem):
+    pass
+
+
 def run(args, timeout=120, check=True):
     try:
         done = subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
         raise Problem(f"{args[0]} is not installed; thumbready needs a Mac with Xcode")
     except subprocess.TimeoutExpired:
-        raise Problem(f"{' '.join(map(str, args[:3]))} did not finish in {timeout} s")
+        raise TimedOut(f"{Path(args[0]).name} {' '.join(map(str, args[1:3]))} did not finish in {timeout} s")
     if check and done.returncode:
         raise Problem(f"{' '.join(map(str, args[:3]))} failed: {(done.stderr or done.stdout).strip()[:500]}")
     return done
@@ -159,9 +163,13 @@ class Simulator:
 
     def axe(self, *args, check=True, timeout=60):
         for pause in (2, 5, 10, 20, 0):  # just after a boot, and on slow CI machines, the first calls can time out
-            done = run([self._axe, *args, "--udid", self.udid], timeout=timeout, check=False)
-            if done.returncode == 0 or "timed out" not in done.stderr.lower():
-                break
+            try:
+                done = run([self._axe, *args, "--udid", self.udid], timeout=timeout, check=False)
+                if done.returncode == 0 or "timed out" not in done.stderr.lower():
+                    break
+            except TimedOut:  # a touch may have landed all the same, so only repeat what is harmless twice
+                if args[0] not in ("settings", "describe-ui") or not pause:
+                    raise
             time.sleep(pause)
         if check and done.returncode:
             raise Problem(f"axe {args[0]} failed: {(done.stderr or done.stdout).strip()[:500]}")

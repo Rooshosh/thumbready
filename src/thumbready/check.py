@@ -230,22 +230,23 @@ class Check:
         p = self.phone
         self.load()
         todo = p.call("fields")
-        zoomed, hidden, over = [], [], []
+        zoomed, hidden, over, unchecked = [], [], [], []
+        covered = {(e["selector"], e["text"]) for f in self.findings if f.kind == "covered" for e in f.elements}
         for n in range(min(len(todo), MAX_FIELDS)):
             fields = p.call("fields")  # ids belong to a document, and a zoom makes us load a new one
             if n >= len(fields):
                 break
             e = p.bring(fields[n])
-            if not e:
+            if not e or (e["selector"], e["text"]) in covered:
                 continue
             x, y = p.on_screen(e["x"], e["y"])
             top, bottom = p.zone()
-            if not (top < y < bottom and 0 < x < p.size[0]) or p.call("frameAt", e["id"]):
-                continue
-            p.sim.tap(x, y)
-            time.sleep(0.5)
-            now, keys = p.call("focused", e["id"]), p.keys()
-            if not now or not now["on"] or not keys:
+            now = keys = None
+            if top < y < bottom and 0 < x < p.size[0] and not p.call("frameAt", e["id"]):
+                now, keys = self.open_keyboard(e, x, y)
+            if not keys:
+                unchecked.append(e)  # said out loud below: skipping it in silence would look like a pass
+                p.js("document.activeElement?.blur(), 1")
                 continue
             self.counts["fields"] += 1
             edge = min(k[2] for k in keys.values())
@@ -261,6 +262,12 @@ class Check:
             else:
                 p.js("document.activeElement?.blur(), 1")
                 time.sleep(0.6)
+        if unchecked:
+            self.findings.append(Finding(
+                "no-keyboard", f"The keyboard did not open in {count(len(unchecked), 'field')}",
+                f"Tapping {names(unchecked)} did not bring up the keyboard, so what happens while typing there is not checked.",
+                "Fine if the field opens something of its own, such as a date picker. Otherwise tap it on a phone and see.",
+                level="note" if self.counts["fields"] else "problem", elements=unchecked))
         if zoomed:
             sizes = sorted({f"{e['font']:g} px" for e, _ in zoomed})
             shot, boxes = zoomed[0][1]
@@ -280,6 +287,24 @@ class Check:
                 "typing-covered", "Something covers the field while you type",
                 f"With the keyboard open, {name(e['by'])} is on top of {name(e)}.",
                 f"Hide {e['by']['selector']} while a field has focus.", elements=[e, e["by"]], shot=shot, boxes=boxes))
+
+    def open_keyboard(self, e, x, y, patience=8):
+        """Tap a field and wait until it has focus and the keyboard is up. Slow machines need seconds."""
+        p = self.phone
+        for _ in range(2):
+            p.sim.tap(x, y)
+            end = time.time() + patience
+            while time.time() < end:
+                time.sleep(0.5)
+                if p.keys():
+                    now = p.call("focused", e["id"])  # comes back once the page has stopped moving
+                    if now and now["on"]:
+                        return now, p.keys()
+            again = p.call("where", e["id"])
+            if not again:
+                break
+            x, y = p.on_screen(again["x"], again["y"])
+        return None, None
 
     def evidence(self, e, by=None):
         return self.shot(), [self.outline(e, view=e)] + ([self.outline(by, "cover", e)] if by else [])

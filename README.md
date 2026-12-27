@@ -51,6 +51,7 @@ administrator password. The simulator has no window and does not take over your 
 | **Tapping a field zooms the page** | Taps it and reads the zoom |
 | **You cannot see what you type** | Opens the keyboard in each field and measures what is left of the screen |
 | **The phone gets a shrunken desktop page** | Reads the width Safari laid the page out at |
+| The keyboard does not open | Taps the field twice and waits. A note, or a problem if it opens in no field at all |
 | Controls under 24 px | Measures them. A note, never a failure |
 
 `check` exits with 1 when it finds a problem and 0 when it does not, and writes `index.html` and `report.json`.

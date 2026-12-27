@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from thumbready import Problem, report, steps
-from thumbready.check import Finding
+from thumbready.check import Check, Finding
 from thumbready.inspector import Gone, connect
 
 
@@ -130,6 +130,53 @@ def test_report_escapes_what_came_from_the_page(tmp_path):
 def test_notes_alone_are_thumb_ready():
     assert report.verdict([Finding("small", "", "", "", level="note")]) == "Thumb-ready"
     assert report.verdict([Finding("zoom", "", "", "")]) == "1 problem"
+
+
+class SlowPhone:
+    """One text field, under 16 px, on a phone whose keyboard needs a while. `opens_after` counts looks at the screen."""
+    size = (402, 874)
+    documents = 1
+
+    def __init__(self, opens_after):
+        self.left, self.taps = opens_after, 0
+        self.sim = SimpleNamespace(tap=self.tap, screenshot=lambda path: None)
+
+    def tap(self, x, y):
+        self.taps += 1
+
+    def keys(self):
+        self.left -= self.taps > 0
+        return {"space": (200, 800, 780)} if self.left < 0 else {}
+
+    def call(self, name, *args):
+        field = {"id": 0, "selector": "input", "text": "", "x": 100, "y": 200, "box": [50, 190, 100, 20], "font": 14,
+                 "scale": 1.14, "left": 0, "top": 0, "on": True, "by": None}
+        return {"fields": [field], "frameAt": None, "focused": field, "where": field, "view": field}[name]
+
+    def bring(self, e):
+        return e
+
+    def on_screen(self, x, y, view=None):
+        return x, y + 62
+
+    def zone(self):
+        return 62, 780
+
+    def open(self, url):
+        pass
+
+    def js(self, code):
+        pass
+
+
+@pytest.mark.parametrize("opens_after, expected", [(3, [("zoom", "problem")]), (10**9, [("no-keyboard", "problem")])])
+def test_a_slow_keyboard_is_waited_for_and_a_missing_one_is_reported(monkeypatch, tmp_path, opens_after, expected):
+    clock = [0.0]
+    monkeypatch.setattr("time.time", lambda: clock[0])
+    monkeypatch.setattr("time.sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    check = Check(SlowPhone(opens_after), "http://x", tmp_path)
+    check.fields()
+    assert [(f.kind, f.level) for f in check.findings] == expected
 
 
 def test_steps_name_the_line_that_failed():

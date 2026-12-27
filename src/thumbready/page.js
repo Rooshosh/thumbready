@@ -109,7 +109,7 @@
       return [...document.querySelectorAll(CONTROLS)].filter(usable).map(describe)
         .filter(c => !clipped(elements[c.id], c.x, c.y));
     },
-    fields() { return [...document.querySelectorAll(TYPED)].filter(el => usable(el) && !el.readOnly).map(describe); },
+    fields() { return [...document.querySelectorAll(TYPED)].filter(el => usable(el) && !el.readOnly && el.inputMode !== 'none').map(describe); },
     find(query) {
       let found;
       if (query.startsWith('text=')) {
