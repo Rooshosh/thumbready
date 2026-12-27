@@ -118,13 +118,16 @@ class Simulator:
         if state != "Booted":
             sim._write_preferences()
             sim._start()
-        # Without this, iOS hides the software keyboard, which is half of what we measure.
-        sim.axe("settings", "set", "--hardware-keyboard", "off")
+        sim._show_keyboard()
         return sim, state == "Booted"
 
     def _start(self):
         simctl("boot", self.udid, check=False)  # "already booting" is fine; bootstatus decides
         simctl("bootstatus", self.udid, "-b", timeout=600)
+
+    def _show_keyboard(self):
+        """Without this, iOS hides the software keyboard, which is half of what we measure."""
+        self.axe("settings", "set", "--hardware-keyboard", "off")
 
     def lift_stuck_finger(self):
         """A run that is cut off in the middle of a touch leaves AXe refusing every later one on this phone, because
@@ -139,6 +142,7 @@ class Simulator:
             if udid == self.udid:
                 path.unlink(missing_ok=True)
         self._start()
+        self._show_keyboard()
 
     def _write_preferences(self):
         """Autocorrect and first-run sheets would change what a check types and taps."""
@@ -185,14 +189,17 @@ class Simulator:
     # ---- screen and fingers (coordinates are screen points)
 
     def axe(self, *args, check=True, timeout=60):
+        hung = 0
         for pause in (2, 5, 10, 20, 0):  # just after a boot, and on slow CI machines, the first calls can time out
             try:
                 done = run([self._axe, *args, "--udid", self.udid], timeout=timeout, check=False)
                 late = "timed out" in done.stderr.lower() or args[0] in HARMLESS and "deadline expired" in done.stderr
-                if done.returncode == 0 or not late:
+                refused = "No input was sent" in done.stderr and args[0] != "batch"  # of a batch, only the last step was refused
+                if done.returncode == 0 or not (late or refused):
                     break
             except TimedOut:  # a touch may have landed all the same, so only repeat what is harmless twice
-                if args[0] not in HARMLESS or not pause:
+                hung += 1
+                if args[0] not in HARMLESS or hung > 1:  # hung twice, it stays hung until the simulator restarts
                     raise
             time.sleep(pause)
         if done.returncode and "quarantined" in done.stderr:

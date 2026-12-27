@@ -7,7 +7,7 @@ from pathlib import Path
 from . import Problem, __version__, report, simulator, steps
 from .check import Check
 from .phone import Phone
-from .simulator import DEFAULT_DEVICE, CutOff, Simulator
+from .simulator import DEFAULT_DEVICE, CutOff, Simulator, TimedOut
 
 
 def folder(url):
@@ -20,23 +20,27 @@ def read(source):
 
 
 def with_phone(args, work, first_visit=False):
-    """`first_visit` work starts from nothing and submits nothing, so when a touch is cut off it can start over, once."""
+    """`first_visit` work starts from nothing and submits nothing, so when a touch is cut off, or the simulator
+    hangs, it can start over. Twice at most."""
     sim, running = Simulator.boot(args.device)
     sim.lock()
     try:
         sim.lift_stuck_finger()
-        for last in (not first_visit, True):
+        for last in (False, False, True) if first_visit else (True,):
             if first_visit:
                 sim.forget_sites()
-            phone = Phone(sim)
+            phone = None
             try:
+                phone = Phone(sim)
                 return work(phone)
-            except CutOff:
+            except (CutOff, TimedOut) as e:
                 if last:
-                    raise
-                print("thumbready: a touch was cut off halfway; restarting the simulator and starting the check over", flush=True)
+                    raise type(e)(f"{e}. If this happens again, stop the simulator with `thumbready down` and try once more")
+                what = "a touch was cut off halfway" if isinstance(e, CutOff) else "the simulator hangs"
+                print(f"thumbready: {what}; restarting the simulator and starting the check over", flush=True)
             finally:
-                phone.close()
+                if phone:
+                    phone.close()
             sim.restart()  # the finger may still be down, and AXe does not always leave a record of it
     finally:
         if not running and not args.keep:
@@ -61,7 +65,7 @@ def cmd_check(args):
                 try:
                     steps.Steps(phone, out).run(before)
                 except Problem as e:
-                    if len(visits) == 1 or isinstance(e, CutOff):
+                    if len(visits) == 1 or isinstance(e, (CutOff, TimedOut)):
                         raise
         check = Check(phone, args.url, out, prepare, log)
         findings = check.run()
