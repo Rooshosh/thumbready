@@ -151,7 +151,7 @@ class SlowPhone:
     def call(self, name, *args):
         field = {"id": 0, "selector": "input", "text": "", "x": 100, "y": 200, "box": [50, 190, 100, 20], "font": 14,
                  "scale": 1.14, "left": 0, "top": 0, "on": True, "by": None}
-        return {"fields": [field], "frameAt": None, "focused": field, "where": field, "view": field}[name]
+        return {"fields": [field], "cut": [], "frameAt": None, "focused": field, "where": field, "view": field}[name]
 
     def bring(self, e):
         return e

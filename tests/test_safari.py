@@ -43,6 +43,7 @@ def thumbready(*args, **kw):
     ("broken", {"sideways": ["div.prices"], "covered": ["button.order", "div.badge"],
                 "zoom": ['input[name="name"]', 'input[name="email"]']}),
     ("shell", {"under-safari": ["a", "a", "a"]}),
+    ("cards", {"covered": ["a.cake", "a.offers"], "cut-off": ['input[name="when"]']}),
 ])
 def test_check_finds_exactly_the_known_faults(site, tmp_path, page, problems):
     done = thumbready("check", f"{site}/{page}.html", "--keep", "--out", tmp_path)

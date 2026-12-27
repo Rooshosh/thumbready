@@ -58,6 +58,7 @@ administrator password. The simulator has no window and does not take over your 
 | **Tapping a field zooms the page** | Taps it and reads the zoom |
 | **You cannot see what you type** | Opens the keyboard in each field and measures what is left of the screen |
 | **The phone gets a shrunken desktop page** | Reads the width Safari laid the page out at |
+| **The end of a field is cut off** | Compares each field with the panel around it. Typical of date fields |
 | The keyboard does not open | Taps the field twice and waits. A note, or a problem if it opens in no field at all |
 | Controls under 24 px | Measures them. A note, never a failure |
 
@@ -139,6 +140,8 @@ Useful if you build something similar:
 - Do not scroll with JavaScript before a synthetic tap. Safari can send the click to where the element used to be.
 - With the keyboard open in iOS 27, `visualViewport.offsetTop` can be hundreds of pixels off. In our measurements
   `pageTop - scrollY` matched the screen.
+- Safari ignores `box-sizing: border-box` on date, time and month fields: with `width: 100%` they stick out by their padding. Only
+  `appearance: none` stopped it in our measurements. `min-width: 0` and `max-width: 100%` did not.
 - Safari does not notice touch listeners that are added to a page at rest, so touches never reach them. Change something
   on the page afterwards, such as adding and removing an element with a listener of its own.
 - Dragging down at the top of a page is pull-to-refresh, and the document you were measuring is gone.

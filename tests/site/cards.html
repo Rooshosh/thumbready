@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marlow Bakery cards</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 20px; font: 17px/1.5 Georgia, serif }
+  .card { position: relative; height: 150px; margin-bottom: 20px; padding: 20px; background: #f0e2cd }
+  .card a:last-child { position: absolute; inset: 0 }
+  .panel { width: 150px; margin-bottom: 20px; padding: 12px; background: #e8eef6 }
+  .clips { overflow: hidden }                                         /* fault: Safari ignores border-box on date and time fields */
+  input { width: 100%; padding: 10px; font-size: 17px }
+  .fits { appearance: none }                                          /* and this is what stops it */
+</style>
+<div class="card"><a href="#rye">Rye</a><p>The whole card goes to the same place.</p><a href="#rye" aria-label="Rye bread"></a></div>
+<div class="card"><a class="cake" href="#cake">Cake</a><p>This card goes elsewhere.</p><a class="offers" href="#offers" aria-label="Offers"></a></div>  <!-- fault -->
+<div class="panel clips"><input name="when" type="datetime-local" value="2026-12-27T18:30"></div>
+<div class="panel clips"><input class="fits" name="day" type="date" value="2026-12-27"></div>
+</html>

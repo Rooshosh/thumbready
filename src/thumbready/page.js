@@ -88,7 +88,10 @@
   for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mouseup', 'click', 'contextmenu'])
     addEventListener(type, swallow, {capture: true, passive: false});
 
-  const reaches = (el, path) => path.includes(el) || (path[0].contains?.(el) ?? false) ||
+  // A card that is one big link, laid over a link to the same place: the finger gets where it was going.
+  const goes = el => el.closest?.('a[href]')?.href;
+  const same = (el, path) => { const to = goes(el); return !!to && !/#$/.test(to) && path.some(e => goes(e) === to); };
+  const reaches = (el, path) => path.includes(el) || same(el, path) || (path[0].contains?.(el) ?? false) ||
     (el.labels && [...el.labels].some(l => path.includes(l))) || (el.tagName === 'LABEL' && path.includes(el.control));
 
   window.__thumbready = {
@@ -152,6 +155,19 @@
         const by = inside.find(e => /fixed|sticky/.test(getComputedStyle(e).position)) ?? inside[0] ?? document.body;
         return {id, result: 'covered', by: describe(by)};
       });
+    },
+    // Fields whose right end is cut off by the panel around them. Safari ignores border-box on date and time fields.
+    cut() {
+      return [...document.querySelectorAll('input,select,textarea')].filter(usable).map(el => {
+        const r = box(el);
+        if (r.width < 40 || r.height < 16) return null;  // checkboxes and the like
+        for (let e = parent(el); e && e !== document.body && e !== document.documentElement; e = parent(e)) {
+          const b = e.getBoundingClientRect(), edge = b.left + e.clientLeft + e.clientWidth;
+          if (/hidden|clip/.test(getComputedStyle(e).overflowX) && r.left < edge && r.right > edge + 3)
+            return {...describe(el), over: Math.round(r.right - edge)};
+        }
+        return null;
+      }).filter(Boolean);
     },
     async focused(id) {  // measured once the keyboard and Safari's own scrolling have come to rest
       const el = elements[id], v = visualViewport;

@@ -249,6 +249,15 @@ class Check:
         p = self.phone
         self.load()
         todo = p.call("fields")
+        cut = p.call("cut")
+        if cut:
+            e = p.bring(cut[0]) or cut[0]
+            self.findings.append(Finding(
+                "cut-off", f"The end of {count(len(cut), 'field')} is cut off",
+                f"{names(cut)} {'is' if len(cut) == 1 else 'are'} wider than the panel around {'it' if len(cut) == 1 else 'them'}, by up to {max(c['over'] for c in cut)} px.",
+                "Date and time fields: Safari on iPhone ignores box-sizing: border-box there and adds the padding on top of the width; "
+                "appearance: none stops that. Other fields: give them max-width: 100%, or let the row wrap.",
+                elements=cut, shot=self.shot(), boxes=[self.outline(e)]))
         self.counts["fields_found"] = len(todo)
         zoomed, hidden, over, unchecked = [], [], [], []
         covered = {(e["selector"], e["text"]) for f in self.findings if f.kind == "covered" for e in f.elements}
