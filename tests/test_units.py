@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from thumbready import Problem, report, steps
+from thumbready import Problem, report, simulator, steps
 from thumbready.check import Check, Finding
 from thumbready.inspector import Gone, connect
 
@@ -177,6 +177,26 @@ def test_a_slow_keyboard_is_waited_for_and_a_missing_one_is_reported(monkeypatch
     check = Check(SlowPhone(opens_after), "http://x", tmp_path)
     check.fields()
     assert [(f.kind, f.level) for f in check.findings] == expected
+
+
+@pytest.mark.parametrize("failures, works", [(1, True), (3, False)])
+def test_a_drag_cut_short_is_repeated(monkeypatch, failures, works):
+    runs = []
+
+    def run(args, **kw):
+        runs.append(args)
+        ok = len(runs) > failures
+        return SimpleNamespace(returncode=0 if ok else 1, stdout="", stderr="" if ok else "Error: Input stopped. Some input may have been sent")
+    monkeypatch.setattr(simulator, "run", run)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    sim = simulator.Simulator.__new__(simulator.Simulator)
+    sim._axe, sim.udid = "axe", "U"
+    if works:
+        sim.drag(0, 500, 0, 100)
+        assert len(runs) == 2
+    else:
+        with pytest.raises(Problem, match="Input stopped"):
+            sim.drag(0, 500, 0, 100)
 
 
 def test_steps_name_the_line_that_failed():

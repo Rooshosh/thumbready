@@ -203,8 +203,14 @@ class Simulator:
         """A finger that comes to rest before it lifts. Lifted while moving, it would be a flick,
         and the page would coast on: 300 points of finger moved a page 500."""
         rest = [(x2 + (i + 1) % 2, y2) for i in range(60)]
-        self.axe("draw", *(f"{x:.0f},{y:.0f}" for x, y in [(x1, y1), (x2, y2), *rest]),
-                 "--duration", "0.9", "--post-delay", "0.2")
+        stroke = [f"{x:.0f},{y:.0f}" for x, y in [(x1, y1), (x2, y2), *rest]]
+        for last in (False, False, True):
+            done = self.axe("draw", *stroke, "--duration", "0.9", "--post-delay", "0.2", check=last)
+            if done.returncode == 0:
+                return
+            if "Input stopped" not in done.stderr:
+                raise Problem(f"axe draw failed: {done.stderr.strip()[:500]}")
+            time.sleep(2)  # cut short on a busy Mac; safe to repeat, since callers measure where the page ended up
 
     def elements(self):
         """Every native element on screen, flattened: type, label, id, frame (x, y, width, height)."""
