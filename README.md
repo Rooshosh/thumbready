@@ -33,7 +33,7 @@ opens the page in Safari and puts a finger on it.
 You need a Mac with Xcode 27 or later and an iOS simulator (`xcodebuild -downloadPlatform iOS`), and Python 3.9 or later.
 
 ```sh
-uv tool install thumbready    # or: pipx install git+…
+uv tool install thumbready    # or: pipx install thumbready
 thumbready check https://example.com
 ```
 
