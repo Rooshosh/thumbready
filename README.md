@@ -102,8 +102,12 @@ our small test pages take 10 to 45 seconds to check. The first start of a new si
 
 ## For coding agents
 
-[`skills/thumbready/SKILL.md`](https://github.com/Rooshosh/thumbready/blob/main/skills/thumbready/SKILL.md) teaches an agent when to reach for it and how to
-read the result. For Grok Build or Claude Code, copy the folder into `.claude/skills/`.
+```sh
+npx skills add Rooshosh/thumbready
+```
+
+This installs [a short skill](https://github.com/Rooshosh/thumbready/blob/main/skills/thumbready/SKILL.md) that teaches an agent when to check a page and how to read the result. Or copy the folder
+into `.claude/skills/` yourself, for Grok Build or Claude Code. Then ask: "Does this page work on an iPhone? Fix what doesn't."
 
 ## In CI
 
