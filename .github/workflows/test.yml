@@ -23,7 +23,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 12
   safari:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6

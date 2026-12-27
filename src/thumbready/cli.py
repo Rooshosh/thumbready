@@ -100,7 +100,7 @@ def main(argv=None):
     shared.add_argument("--keep", action="store_true", help="leave the simulator running, so the next command starts at once")
     shared.add_argument("--out", type=Path, help="folder for the report and screenshots")
 
-    p = commands.add_parser("check", parents=[shared], help="touch and type through a page; exit 1 if something is in the way")
+    p = commands.add_parser("check", parents=[shared], help="touch every control and open the keyboard in every field; exit 1 if something is in the way")
     p.add_argument("url")
     p.add_argument("--before", metavar="FILE", help="steps to run after each page load, such as closing a cookie banner")
     p.set_defaults(work=cmd_check)

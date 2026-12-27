@@ -30,7 +30,7 @@ opens the page in Safari and puts a finger on it.
 
 ## Install
 
-You need a Mac with Xcode and an iOS simulator (`xcodebuild -downloadPlatform iOS`), and Python 3.9 or later.
+You need a Mac with Xcode 27 or later and an iOS simulator (`xcodebuild -downloadPlatform iOS`), and Python 3.9 or later.
 
 ```sh
 uv tool install git+https://github.com/Rooshosh/thumbready    # or: pipx install git+…
@@ -96,7 +96,7 @@ read the result. For Claude Code, copy the folder into `.claude/skills/`.
 
 ## In CI
 
-It runs on GitHub's Mac runners. [This repository's workflow](.github/workflows/test.yml) checks three small
+It is meant to run on GitHub's Mac runners with Xcode 27. [This repository's workflow](.github/workflows/test.yml) checks three small
 pages and expects exactly the faults that were put in them.
 
 ## Limits

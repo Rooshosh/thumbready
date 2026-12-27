@@ -65,6 +65,13 @@ def axe_path():
     return home / "axe"
 
 
+def require_xcode():
+    found = re.search(r"Xcode (\d+)", run(["xcodebuild", "-version"]).stdout)
+    if not found or int(found[1]) < 27:
+        raise Problem(f"thumbready needs Xcode 27 or later; this Mac is using {found[0] if found else 'none'}. "
+                      "Choose another with xcode-select or DEVELOPER_DIR.")
+
+
 def newest_runtime():
     runtimes = json.loads(simctl("list", "runtimes", "-j").stdout)["runtimes"]
     ios = [r for r in runtimes if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"
@@ -84,6 +91,7 @@ class Simulator:
     @classmethod
     def boot(cls, model=DEFAULT_DEVICE):
         """Our simulator of this model, created on first use. Returns (simulator, was already running)."""
+        require_xcode()
         runtime = newest_runtime()
         kinds = {d["name"]: d["identifier"] for d in json.loads(simctl("list", "devicetypes", "-j").stdout)["devicetypes"]}
         if model not in kinds:
