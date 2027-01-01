@@ -61,7 +61,7 @@ administrator password. The simulator has no window and does not take over your 
 | **The end of a field is cut off** | Compares each field with the panel around it. Typical of date fields |
 | **The page opens in the wrong place** | Opens it in a Safari that has just started, and once more if it is not at the top |
 | The keyboard does not open | Taps the field twice and waits. A note, or a problem if it opens in no field at all |
-| Controls under 24 px | Measures them. A note, never a failure |
+| Controls under 24 px | Measures them, and leaves out those where a finger beside them counts too. A note, never a failure |
 
 `check` exits with 1 when it finds a problem and 0 when it does not, and writes `index.html` and `report.json`.
 A control that does not answer a touch is reported as a problem too, never passed over.
@@ -71,7 +71,8 @@ links do not open and nothing is submitted. Fields do get focus, but nothing is 
 
 ## A cookie banner is in the way
 
-Then it is in your visitors' way too, and the report says so. To check the page behind it, close it first:
+Then it is in your visitors' way too, and the report says so: as a note when it lies along an edge, as a problem when it
+keeps people from the rest of the page. To check the page behind it, close it first:
 
 ```sh
 echo 'tap text=accept' > banner.steps

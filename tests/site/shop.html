@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A shop, with what the big shop systems do</title>
+<style>
+  body { margin: 20px; font: 17px/1.5 Georgia, serif }
+  div:empty { display: none }  /* Shopify's Dawn */
+  .skip { position: absolute; overflow: hidden; width: 120px; height: 48px; clip: rect(0 0 0 0) }
+  .skip.too { clip: auto; clip-path: inset(50%) }
+  .card { position: relative; height: 180px; margin: 20px 0; border: 1px solid }
+  .card a { display: block; height: 18px; line-height: 18px }
+  .card a::after { content: ""; position: absolute; inset: 0 }  /* the whole card answers */
+  .tiny { display: block; width: 90px; height: 18px; line-height: 18px; margin: 40px 0 }
+  .news { display: block; height: 48px; margin-top: 900px }
+  .cookies { position: fixed; left: 0; right: 0; bottom: 0; height: 150px; background: #eee; text-align: center }
+  .cookies button { height: 48px; margin-top: 20px }
+</style>
+<a class="skip" href="#main">Skip to content</a> <a class="skip too" href="#main">Skip to the menu</a>
+<h1>Loaf &amp; Co</h1>
+<div class="card"><a class="whole" href="/throw">Linen throw</a></div>
+<a class="tiny" href="/sale">Sale</a>
+<button class="news">Subscribe</button>
+<div class="cookies">We use cookies. <button>Accept</button></div>
+</html>

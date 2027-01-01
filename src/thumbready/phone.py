@@ -10,8 +10,9 @@ PAGE_JS = resources.files(__package__).joinpath("page.js").read_text()
 
 # A transparent sheet over the whole page takes one touch and tells where it landed,
 # which gives the page's position on screen without the page noticing.
+# Shown whatever the page says: Dawn, the theme many Shopify shops are built on, hides every empty div.
 SHEET = """(() => { const d = document.createElement('div'); d.id = '__thumbready_sheet';
-  d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;touch-action:none';
+  d.style.cssText = 'display:block!important;position:fixed;inset:0;z-index:2147483647;touch-action:none';
   window.__thumbready_spot = null;
   const stop = e => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); };
   d.addEventListener('touchstart', e => { const t = e.changedTouches[0]; window.__thumbready_spot = [t.clientX, t.clientY]; stop(e); }, {passive: false});
@@ -103,7 +104,11 @@ class Phone:
                 self.inspector.detach()
             if self._page is not None and time.time() > seen + 8:
                 self._page = None
-                raise Problem(f"Safari could not open {url}")
+                if asked_again:
+                    raise Problem(f"Safari could not open {url}")
+                # A heavy page can keep Safari from answering for that long, so ask once more before giving up.
+                asked_again, seen = True, time.time()
+                self.sim.open_url(url)
             if self._page is None and not asked_again and time.time() > started + 20:
                 asked_again = True  # Safari's very first launch can swallow the address
                 self.sim.open_url(url)

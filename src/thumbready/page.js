@@ -8,9 +8,19 @@
   const ids = new WeakMap(), elements = [];
   const idOf = el => { if (!ids.has(el)) { ids.set(el, elements.length); elements.push(el); } return ids.get(el); };
 
-  const visible = el => el.checkVisibility
+  const parent = el => el.parentElement || (el.getRootNode().host ?? null);
+  // Meant for screen readers only: cut down to nothing, whatever size its box has. "Skip to content" is like that in most shops.
+  const cutAway = el => {
+    for (let e = el; e && e !== document.body; e = parent(e)) {
+      const s = getComputedStyle(e), [top, right, bottom, left] = (/^rect\((.*)\)$/.exec(s.clip)?.[1] ?? '').split(/,?\s+/).map(parseFloat);
+      if (/absolute|fixed/.test(s.position) && right - left <= 1 && bottom - top <= 1 ||
+        /^(inset\(([5-9]\d|100)(\.\d+)?%\)|circle\(0)/.test(s.clipPath)) return true;
+    }
+    return false;
+  };
+  const visible = el => (el.checkVisibility
     ? el.checkVisibility({opacityProperty: true, visibilityProperty: true})
-    : !!el.getClientRects().length;
+    : !!el.getClientRects().length) && !cutAway(el);
 
   // A link that wraps over two lines has a bounding box whose centre is in neither line.
   const box = el => {
@@ -19,7 +29,6 @@
     return best && best.width > 1 && best.height > 1 ? best : null;
   };
 
-  const parent = el => el.parentElement || (el.getRootNode().host ?? null);
   const pinned = el => {
     for (let e = el; e; e = parent(e)) if (/fixed|sticky/.test(getComputedStyle(e).position)) return true;
     return false;
@@ -94,6 +103,45 @@
   const reaches = (el, path) => path.includes(el) || same(el, path) || (path[0].contains?.(el) ?? false) ||
     (el.labels && [...el.labels].some(l => path.includes(l))) || (el.tagName === 'LABEL' && path.includes(el.control));
 
+  // Small to look at, and yet a finger beside it still counts: in many shops the whole card answers, though its link is
+  // one line of text. Seen once is enough.
+  const roomy = new WeakSet();
+  const feels = el => {
+    const r = box(el);
+    if (r.width >= 24 && r.height >= 24) return false;
+    // The places for a fingertip that the control lies in: around its middle, or from one of its ends, as at the top of a card.
+    const spans = (from, to) => to - from >= 24 ? [[(from + to) / 2]] : [(from + to) / 2 - 11.5, from + 0.5, to - 23.5].map(a => [a, a + 23]);
+    const hits = (a, b) => {
+      const path = [];
+      for (let e = el.getRootNode().elementFromPoint(a, b); e; e = parent(e)) path.push(e);
+      return path.length > 0 && (path[0] === el || !path[0].contains(el)) && reaches(el, path);  // the page around it is no answer
+    };
+    if (!roomy.has(el) && spans(r.left, r.right).some(xs => spans(r.top, r.bottom).some(ys => xs.every(x => ys.every(y => hits(x, y)))))) roomy.add(el);
+    return roomy.has(el);
+  };
+
+  const WINDOW = 'dialog,[aria-modal=true],[role=dialog],[role=alertdialog]', BUTTONS = 'a[href],button,input:not([type=hidden]),[role=button],iframe';
+  // Name the banner, not the paragraph inside it that happened to catch the finger, and the window, not the dark behind it.
+  const layer = path => path.find(e => /fixed|sticky/.test(getComputedStyle(e).position)) ?? path[0] ?? document.body;
+  const dark = on => {
+    const r = on.getBoundingClientRect();
+    return pinned(on) && r.width > document.documentElement.clientWidth * 0.9 && r.height > innerHeight * 0.9 && !on.matches(WINDOW) && !on.querySelector(BUTTONS);
+  };
+  const cover = path => {
+    const on = layer(path), open = dark(on) && [...document.querySelectorAll(WINDOW)].find(d => visible(d) && box(d) && d.querySelector(BUTTONS));
+    return open || on;
+  };
+  // Along the top or the bottom, with the page beside it free to use.
+  const aside = by => {
+    const r = by.getBoundingClientRect(), low = innerHeight - r.bottom < 30;
+    if (r.height > innerHeight / 2 || !low && r.top > 30) return false;
+    const path = [];
+    for (let e = document.elementFromPoint(innerWidth / 2, low ? r.top / 2 : (r.bottom + innerHeight) / 2); e; e = parent(e)) path.push(e);
+    const on = layer(path);
+    return !by.contains(on) && !dark(on);
+  };
+  const over = path => { const by = cover(path); return {...describe(by), aside: aside(by), closes: by.tagName === 'IFRAME' || !!by.querySelector(BUTTONS)}; };
+
   window.__thumbready = {
     arm(on) { armed = on; touches = []; lifted = 0; return 1; },
     async arrived(count) {  // a touch can reach a busy page seconds after the finger has gone
@@ -114,7 +162,7 @@
       return Math.round(scrollY);
     },
     controls() {
-      return [...document.querySelectorAll(CONTROLS)].filter(usable).map(describe)
+      return [...document.querySelectorAll(CONTROLS)].filter(usable).map(el => ({...describe(el), roomy: feels(el)}))
         .filter(c => !clipped(elements[c.id], c.x, c.y));
     },
     fields() { return [...document.querySelectorAll(TYPED)].filter(el => usable(el) && !el.readOnly && el.inputMode !== 'none').map(describe); },
@@ -141,7 +189,7 @@
     // Touching an embedded frame would really press what is inside it, so those are never touched.
     frameAt(id) {
       const c = describe(elements[id]), top = c.box && document.elementFromPoint(c.x, c.y);
-      return top && top.tagName === 'IFRAME' ? describe(top) : null;
+      return top && top.tagName === 'IFRAME' ? over([top]) : null;
     },
     touched(points) {  // [[id, x, y]] in page coordinates -> what each of those touches hit
       return points.map(([id, x, y]) => {
@@ -150,10 +198,7 @@
         if (reaches(el, t.path)) return {id, result: 'hit'};
         const r = el.isConnected && box(el);
         if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) return {id, result: 'moved'};
-        // Name the banner, not the paragraph inside it that happened to catch the finger.
-        const inside = t.path.filter(e => e.nodeType === 1);
-        const by = inside.find(e => /fixed|sticky/.test(getComputedStyle(e).position)) ?? inside[0] ?? document.body;
-        return {id, result: 'covered', by: describe(by)};
+        return {id, result: 'covered', by: over(t.path.filter(e => e.nodeType === 1))};
       });
     },
     // Fields whose right end is cut off by the panel around them. Safari ignores border-box on date and time fields.

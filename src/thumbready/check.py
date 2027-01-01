@@ -1,4 +1,5 @@
 """The checks. Each finding is something a finger or the keyboard ran into, not a guess from the CSS."""
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -7,6 +8,7 @@ from . import Problem
 MAX_CONTROLS = 120
 MAX_FIELDS = 12
 PATIENCE = 120  # seconds for the first pass over the controls
+CONSENT = re.compile(r"cookie|consent|gdpr|privacy|samtykke|informasjonskapsl|personvern|datenschutz|einwillig|rgpd|confidentialit|privacidad|privacybeleid", re.I)
 FULL_PATIENCE = 1200  # the same with --full: a page that grows as one scrolls has no end
 
 
@@ -192,6 +194,13 @@ class Check:
         self.counts["touched"] = len(tested) - len(self.silent) - len(self.restless)
         self.counts["found"] = len(latest)
         for by, under, shot, boxes in covered.values():
+            if self.soon_gone(by):
+                self.findings.append(Finding(
+                    "covered", f"{count(len(under), 'control is', 'controls are')} under the cookie notice until it is closed",
+                    f"While the notice is open, nothing brings {names(under)} out from under {name(by)}.",
+                    "Nothing to fix if people close it anyway. Otherwise give the page room at its end for as long as the notice is open.",
+                    level="note", elements=under + [by], shot=shot, boxes=boxes))
+                continue
             self.findings.append(Finding(
                 "covered", f"{count(len(under), 'control')} cannot be tapped: something is on top",
                 f"A touch aimed at {names(under)} landed on {name(by)} instead.",
@@ -218,13 +227,17 @@ class Check:
                 "Fine for a carousel. Otherwise try it on a phone and see.", level="note", elements=self.restless))
         if ended:
             self.under_safari(tested)
-        small = [c for c in latest.values() if c["id"] in tested and not c["inSentence"] and min(c["box"][2:]) < 24]
+        small = [c for c in latest.values() if c["id"] in tested and not c["inSentence"] and not c.get("roomy") and min(c["box"][2:]) < 24]
         if small:
             self.findings.append(Finding(
                 "small", f"{count(len(small), 'control is', 'controls are')} smaller than a fingertip",
                 f"Under 24 px on one side: {names(small)}.",
                 "WCAG 2.2 asks for 24 by 24 px, or space around it; Apple recommends 44 by 44. Padding counts.",
                 level="note", elements=small))
+
+    def soon_gone(self, by):
+        """A cookie notice along an edge, which people close. One that fills the screen keeps the page from being checked at all, so that is no note."""
+        return bool(by.get("closes") and by.get("aside") and by["pinned"] and CONSENT.search(f"{by['selector']} {by['text']}"))
 
     def look_again(self, c, by, covered):
         """Once is not proof: a carousel moves, a header hides, a bar covers what happens to be behind it just then.

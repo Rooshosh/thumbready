@@ -50,6 +50,9 @@ def thumbready(*args, **kw):
     ("dialog", {"covered": ["button.order", "dialog"]}),
     ("bar", {}),
     ("bar-end", {"covered": ["button", "button.send", "div.bar"]}),
+    ("shop", {}),
+    ("window", {"covered": ["button.order", "div.consent"]}),
+    ("window-low", {"covered": ["button.order", "div.consent"]}),
     ("cards", {"covered": ["a.cake", "a.offers"], "cut-off": ['input[name="when"]']}),
 ])
 def test_check_finds_exactly_the_known_faults(site, tmp_path, page, problems):
@@ -60,6 +63,14 @@ def test_check_finds_exactly_the_known_faults(site, tmp_path, page, problems):
     counts, out_of_reach = found["counts"], len(problems.get("under-safari", []))  # those are reported, not touched
     assert (counts["touched"] + out_of_reach, counts["fields"]) == (counts["found"], counts["fields_found"])
     assert all((tmp_path / f["shot"]).stat().st_size for f in found["findings"] if f["shot"])
+
+
+def test_what_the_big_shop_systems_do_is_not_held_against_them(site, tmp_path):
+    thumbready("check", f"{site}/shop.html", "--keep", "--out", tmp_path)
+    found = json.loads((tmp_path / "report.json").read_text())
+    assert {f["kind"]: [e["selector"] for e in f["elements"]] for f in found["findings"]} == {
+        "covered": ["button.news", "div.cookies"], "small": ["a.tiny"]}
+    assert found["counts"]["touched"] == 4  # not the links that only a screen reader meets
 
 
 def test_a_banner_is_in_the_way_until_it_is_closed_and_every_check_is_a_first_visit(site, tmp_path):
